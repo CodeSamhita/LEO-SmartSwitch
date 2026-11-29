@@ -1,0 +1,46 @@
+# NOTES
+
+## Overview
+LEO Smart Home: an ESP32 hub (S3) serves a web app on home WiFi (`leohub.local`, currently `192.168.1.115`). It talks to
+edge devices over signed ESP-NOW: a 4-relay smart switch (C3) and a water-tank monitor (C3).
+Versions in the code and on the devices: hub **2.9.1**, switch **2.12.0**, tank **1.13.1**.
+
+## How to run
+- **Build:** `arduino-cli` 1.5.1 is at `C:\Users\balak\arduino-cli-leo\`. Always pass
+  `--config-file C:\Users\balak\arduino-cli-leo\arduino-cli.yaml`.
+  It has esp32 core 3.3.12, ArduinoJson 7.4.3, NeoPixel 1.15.5, Async TCP 3.6.0 and ESP Async WebServer 3.12.1.
+- **Board settings:** the FQBNs are in `docs/firmware.md`. Built files go to `C:\Users\balak\arduino-cli-leo\build-hub`.
+- **Hub update over WiFi:** from the build folder, run `curl -F "fw=@LEO_Hub.ino.bin" http://192.168.1.115/api/ota`.
+  Use a relative path, since `/c/...` paths fail. It needs no login only while no hub password is set.
+- **Check versions:** `curl http://192.168.1.115/api/state`.
+- **Web UI preview:** `.claude/launch.json` has `leo-webui-mock`, which runs `tools/mock_hub.py`. It serves `INDEX_HTML` from the `.ino`
+  with a fake hub state, and `/mocklog` lists the commands the page sent.
+
+## Structure
+- `LEO_Hub/LEO_Hub.ino`: the hub, with the web app built in. The UI is the `INDEX_HTML` string, and the API is under `/api/*`.
+- `LEO_SwitchEdge/`, `LEO_TankEdge/`: the edge sketches.
+- `docs/`: setup, architecture, hardware, web app, firmware, protocol, security, troubleshooting.
+- `CHAT_HANDOFF.md`: the full chat from the 2026-11-13 session.
+- `tools/mock_hub.py`: the mock hub for previewing the web UI.
+
+## Restore point
+- **Code:** the git tag `restore-2026-11-29`.
+- **Chat backup:** the raw transcript, the export zip, a copy of Claude's memory and step-by-step `RESTORE.md`
+  are in `D:\USER\Documents\LEO-SmartSwitch-restore\2026-11-29\`. That folder is outside the repo because it holds private data.
+
+## Decisions
+- **Home master toggle:** uses the existing `C_ALL` (cmd 2). The hub already handles night lock, Activity logging
+  and skipping relays not in use, so only the UI changed.
+- **Separate arduino-cli setup:** it has its own config and folders, so the old IDE 1.x data (esp32 core 2.0.17) in
+  `D:\USER\Documents\ArduinoData` stays untouched.
+
+## Known issues / TODO
+- Tap the master toggle on the real hub to confirm it works there.
+- The docs may not cover the master toggle, the port-8080 tank view or LED calibration.
+- No hub password is set yet. The web app warns about it.
+
+## Log
+- 2026-11-13: README version table fixed. Added the master on/off toggle to the Home Smart Switch card (hub 2.9.1).
+  Installed arduino-cli and the esp32 3.3.12 toolchain. Built the hub and flashed it over WiFi; the live hub runs 2.9.1.
+- 2026-11-29: Wrote `CHAT_HANDOFF.md` (full chat for a new session) and created `NOTES.md`. Moved the mock hub into
+  `tools/`. Backed up the chat outside the repo, then committed and tagged `restore-2026-11-29`.

@@ -45,7 +45,7 @@
 #include <time.h>
 #include <vector>
 
-#define HUB_FW            "2.9.0"
+#define HUB_FW            "2.9.1"
 #define HUB_MDNS          "leohub"
 #define MAX_DEV           16
 #define OFFLINE_MS        9000      // edge counted offline after this long without a verified packet
@@ -1469,7 +1469,9 @@ static const char INDEX_HTML[] PROGMEM =
   "    if(d.type==='switch'){\n"
   "      const rel=(d.relays||[]).map((r,i)=>r.used===false?'':`<div class=\"rel\"><div class=\"n\"><b>${esc(r.name)}</b><span class=\"meta\">${r.on?('On · '+r.watts+' W'):'Off'}</span></div>\n"
   "        <button class=\"tgl ${r.on?'on':''}\" ${d.online?'':'disabled'} onclick=\"tog(this,'${d.mac}',${i},${!r.on})\"></button></div>`).join('');\n"
-  "      return `<div class=\"card click ${d.online?'':'offline'}\" onclick=\"cardOpen(event,'sw','${d.mac}')\"><div class=\"chead\">${st}<span class=\"nm\">${esc(d.name)}</span><span class=\"w\">${totalW(d).toFixed(0)} W</span><span class=\"chev\">›</span></div>\n"
+  "      const anyOn=(d.relays||[]).some(r=>r.used!==false&&r.on);   // master switch: on while any relay in use is on\n"
+  "      return `<div class=\"card click ${d.online?'':'offline'}\" onclick=\"cardOpen(event,'sw','${d.mac}')\"><div class=\"chead\">${st}<span class=\"nm\">${esc(d.name)}</span><span class=\"w\">${totalW(d).toFixed(0)} W</span>\n"
+  "        <button class=\"tgl ${anyOn?'on':''}\" title=\"${anyOn?'Turn all off':'Turn all on'}\" aria-label=\"${anyOn?'Turn all off':'Turn all on'}\" ${d.online&&rel?'':'disabled'} onclick=\"allTog(this,'${d.mac}',${!anyOn})\"></button><span class=\"chev\">›</span></div>\n"
   "        ${rel||'<div class=\"meta\">Waiting for relay info…</div>'}\n"
   "        <div class=\"meta\" style=\"margin-top:8px\">${meta}</div></div>`}\n"
   "    if(d.type==='tank'){const t=d.tank||{};\n"
@@ -1497,6 +1499,7 @@ static const char INDEX_HTML[] PROGMEM =
   "function emSet(o){if(!o||!Object.keys(o).length)return {};return emPost(Object.assign({macs:emMacs()},o))}\n"
   "async function emPost(o){const e=S.hub.emer;Object.assign(e,o.mode!==undefined?{mode:o.mode}:{},o.color?{color:o.color}:{},o.hub!==undefined?{hub:o.hub}:{},o.macs?{macs:o.macs}:{});emKey='';renderEmer();\n"
   "  if(!await post('/api/emergency',o))toast('Could not reach the hub')}\n"  "async function tog(el,mac,i,on){el.classList.toggle('on',on);if(!await cmd(mac,1,{idx:i,val:on?1:0}))el.classList.toggle('on',!on)}\n"
+  "async function allTog(el,mac,on){el.classList.toggle('on',on);if(!await cmd(mac,2,{val:on?1:0}))el.classList.toggle('on',!on)}   // whole switch on/off (All on skips relays not in use)\n"
   "async function everything(on){for(const d of S.devices)if(d.type==='switch'&&d.online)await cmd(d.mac,2,{val:on?1:0})}\n"
   "let pairBase=null;\n"
   "async function openPairing(){pairBase=S.devices.map(d=>d.mac);if(await post('/api/pairing',{secs:120}))toast('Adding devices for 2 minutes — power the new one on now')}\n"
