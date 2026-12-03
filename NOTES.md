@@ -65,3 +65,4 @@ Versions in the code and on the devices: hub **2.10.0**, switch **2.12.0**, tank
   Fixed the empty Time card. Not flashed to the real hub or committed yet.
 - 2026-12-03: Flashed hub 2.10.0 over WiFi; it's live. The Smart Switch was already offline (last heard 07:58).
 - 2026-12-03: Committed hub 2.10.0 as `99bbce8` and pushed it to GitHub.
+- 2026-12-03: Checked the boards: the tank is on 1.13.1 and the switch code is still 2.12.0, both latest; nothing to flash. The switch is still offline.

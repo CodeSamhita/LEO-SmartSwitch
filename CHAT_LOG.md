@@ -155,3 +155,11 @@ global instructions ask.
 > Yes, commit and push
 
 **Reply:** Committed the hub 2.10.0 code, mock hub, README, NOTES.md and CHAT_LOG.md as `99bbce8` on `main` and pushed it to GitHub (CodeSamhita/LEO-SmartSwitch). Then a small follow-up commit updated NOTES.md.
+
+**User:**
+> update the boards as well
+
+**Reply:** Nothing to send. Neither board's code has changed since its last update; 2.10.0 changed only the hub.
+- **Water tank:** online on 1.13.1, the latest.
+- **Smart Switch:** still offline. The hub has no version for it since its restart; it last reported 2.12.0, the latest.
+- No firmware was sent to either board.
