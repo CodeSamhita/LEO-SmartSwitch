@@ -64,4 +64,4 @@ Versions in the code and on the devices: hub **2.10.0**, switch **2.12.0**, tank
 - 2026-12-03: Previewed 2.10.0 on the mock (the mock now blocks the jump to leohub.local). Every new screen works.
   Fixed the empty Time card. Not flashed to the real hub or committed yet.
 - 2026-12-03: Flashed hub 2.10.0 over WiFi; it's live. The Smart Switch was already offline (last heard 07:58).
-  The code isn't committed yet.
+- 2026-12-03: Committed hub 2.10.0 as `99bbce8` and pushed it to GitHub.
