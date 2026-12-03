@@ -3,7 +3,7 @@
 ## Overview
 LEO Smart Home: an ESP32 hub (S3) serves a web app on home WiFi (`leohub.local`, currently `192.168.1.115`). It talks to
 edge devices over signed ESP-NOW: a 4-relay smart switch (C3) and a water-tank monitor (C3).
-Versions in the code and on the devices: hub **2.10.0**, switch **2.12.0**, tank **1.13.1**.
+Versions in the code and on the devices: hub **2.11.0**, switch **2.12.0**, tank **1.13.1**.
 
 ## How to run
 - **Build:** `arduino-cli` 1.5.1 is at `C:\Users\balak\arduino-cli-leo\`. Always pass
@@ -30,6 +30,8 @@ Versions in the code and on the devices: hub **2.10.0**, switch **2.12.0**, tank
   are in `D:\USER\Documents\LEO-SmartSwitch-restore\2026-11-29\`. That folder is outside the repo because it holds private data.
 
 ## Decisions
+- **Theme (2.11.0):** stored in the browser's localStorage (`leoTheme`, `leoAcc`), not on the hub, so each phone can
+  have its own look. All UI colours go through CSS variables; `html[data-theme=light]` overrides them.
 - **Home master toggle:** uses the existing `C_ALL` (cmd 2). The hub already handles night lock, Activity logging
   and skipping relays not in use, so only the UI changed.
 - **Separate arduino-cli setup:** it has its own config and folders, so the old IDE 1.x data (esp32 core 2.0.17) in
@@ -69,3 +71,5 @@ Versions in the code and on the devices: hub **2.10.0**, switch **2.12.0**, tank
 - 2026-12-03: Checked the boards: the tank is on 1.13.1 and the switch code is still 2.12.0, both latest; nothing to flash. The switch is still offline.
 - 2026-12-04: The Smart Switch is back online (2.12.0). Tested a schedule on the real hub: the LED Bulb went ON at 3:47 and
   OFF at 3:48, on time and logged. Removed the test schedules afterwards.
+- 2026-12-04: Added a theme option (Dark / Light / Auto, six accent colours) in a Look card on the Hub page; hub 2.11.0.
+  Checked on the mock, then flashed; it's live.

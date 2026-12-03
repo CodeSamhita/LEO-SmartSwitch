@@ -173,3 +173,13 @@ global instructions ask.
 - **Live schedule test on the real hub:** added two test schedules for the LED Bulb: ON at 3:47 AM and OFF at 3:48 AM.
 - **Result:** the bulb turned on at 3:47 and off at 3:48, right on time. Activity logged "LED Bulb ON (schedule 3:47 AM)" and "OFF (schedule 3:48 AM)".
 - **Cleanup:** removed the test schedules afterwards, so the hub has no schedules now.
+
+**User:**
+> i thought you will include option to change theme.
+
+**Reply:** Neither old design had a theme switch; they were dark only. So it hadn't been built. Added it now as hub **2.11.0**.
+- **Hub page → Look card:** Theme Dark / Light / Auto (follows the phone's setting), plus six accent colours: Teal, Blue, Purple, Pink, Orange and Lime.
+- **Saved per phone or computer** (in the browser), and applied before the page draws, so there's no flash.
+- **Code:** colours that were hardcoded for dark now use CSS variables, including the chart labels and grid lines, banners, the nav bar and the log box. Added a full light palette.
+- **Checked on the mock:** the light theme and the purple accent on Home, the Hub page and the switch page.
+- **Flashed:** the real hub reports 2.11.0, and the switch and tank reconnected.
