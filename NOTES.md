@@ -37,6 +37,7 @@ Versions in the code and on the devices: hub **2.10.0**, switch **2.12.0**, tank
 
 ## Known issues / TODO
 - Tap the master toggle on the real hub to confirm it works there.
+- Away and eco modes and the alerts are not yet tested on the real hub (schedules are).
 - The docs may not cover the master toggle, the port-8080 tank view or LED calibration.
 - No hub password is set yet. The web app warns about it.
 - **Ideas from the user's old designs** (`D:\USER\Downloads\leo-dashboard.html`, `leo_tank_monitor_ui_preview.html`),
@@ -66,3 +67,5 @@ Versions in the code and on the devices: hub **2.10.0**, switch **2.12.0**, tank
 - 2026-12-03: Flashed hub 2.10.0 over WiFi; it's live. The Smart Switch was already offline (last heard 07:58).
 - 2026-12-03: Committed hub 2.10.0 as `99bbce8` and pushed it to GitHub.
 - 2026-12-03: Checked the boards: the tank is on 1.13.1 and the switch code is still 2.12.0, both latest; nothing to flash. The switch is still offline.
+- 2026-12-04: The Smart Switch is back online (2.12.0). Tested a schedule on the real hub: the LED Bulb went ON at 3:47 and
+  OFF at 3:48, on time and logged. Removed the test schedules afterwards.

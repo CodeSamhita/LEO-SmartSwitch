@@ -163,3 +163,13 @@ global instructions ask.
 - **Water tank:** online on 1.13.1, the latest.
 - **Smart Switch:** still offline. The hub has no version for it since its restart; it last reported 2.12.0, the latest.
 - No firmware was sent to either board.
+
+## 2026-12-04
+
+**User:**
+> try now
+
+**Reply:** The Smart Switch is back online on 2.12.0 (the latest), and the tank is on 1.13.1. No board needed flashing.
+- **Live schedule test on the real hub:** added two test schedules for the LED Bulb: ON at 3:47 AM and OFF at 3:48 AM.
+- **Result:** the bulb turned on at 3:47 and off at 3:48, right on time. Activity logged "LED Bulb ON (schedule 3:47 AM)" and "OFF (schedule 3:48 AM)".
+- **Cleanup:** removed the test schedules afterwards, so the hub has no schedules now.
