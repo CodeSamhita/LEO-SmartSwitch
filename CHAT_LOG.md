@@ -1,0 +1,157 @@
+# Chat log
+
+> **Standing instruction:** this file records the chat in case the conversation is lost. Record every user message
+> word for word, plus a summary of each reply: what was found, made or decided, with links and file paths. Append to
+> it before ending every turn, under a dated heading (YYYY-MM-DD).
+
+See also [NOTES.md](NOTES.md), the current state, and [CHAT_HANDOFF.md](CHAT_HANDOFF.md), a fuller write-up of the first session.
+
+---
+
+## 2026-11-13
+
+**User:**
+> see the files.
+
+**Reply:** Summarised the repo:
+- **Firmware:** three ESP32 sketches: hub (S3), 4-relay switch (C3) and water tank (C3).
+- **Docs:** eight pages in `docs/`, plus `LEO_Hub/make_icons.py`.
+- **Problem found:** the README's version table was out of date. It said 2.0.2 / 2.7.0 / 1.8.0, but the code was at
+  2.9.0 / 2.12.0 / 1.13.1.
+
+**User:**
+> Yes, update it
+
+**Reply:** Updated the three version cells in `README.md`. Nothing was committed.
+
+**User** (with a phone screenshot of the Home page):
+> Can you add btn to turn device on or off?
+
+**Reply:** Added a master on/off toggle to the Smart Switch card header on Home.
+- **How it works:** it uses the hub's existing all-on/off command (cmd 2), so night lock, Activity logging and
+  "not in use" relays already work. The new `allTog()` is in `LEO_Hub/LEO_Hub.ino`.
+- **Version:** hub bumped to 2.9.1.
+- **Test:** checked against a mock hub. One tap turned all three relays on, and a second turned them off.
+
+**User:**
+> Update the devices
+
+**Reply:** The live hub (192.168.1.115) was on 2.9.0. The switch (2.12.0) and tank (1.13.1) were already current.
+It couldn't build: there was no arduino-cli, and only the old ESP32 core 2.0.17 was installed. Asked how to build.
+
+**User:**
+> Install arduino-cli
+
+**Reply:**
+- **Tools:** installed arduino-cli 1.5.1 (checksum verified) at `C:\Users\balak\arduino-cli-leo\`, with its own
+  config, plus esp32 core 3.3.12 and the four libraries.
+- **Build and update:** built `LEO_Hub` (1.3 MB) and uploaded it to `/api/ota`.
+- **Check:** the hub came back on 2.9.1, and the switch and tank reconnected.
+
+## 2026-11-29
+
+**User:**
+> Create a new file for our chat. the file should contain the complete chat to start a new session.
+
+**Reply:** Wrote `CHAT_HANDOFF.md`, with a start-here section and the full conversation. Created `NOTES.md`, as the
+global instructions ask.
+
+**User:**
+> Also possible, if possible, create a restore point for our chat history and our conversation and the things we were doing, so that we can go back into what we were doing last time immediately. So even if this chat is deleted, we can restore everything.
+
+**Reply:**
+- **Chat backup:** exported the session and copied the raw transcript, session data and memory to
+  `D:\USER\Documents\LEO-SmartSwitch-restore\2026-11-29\`, with step-by-step `RESTORE.md`. That folder is outside
+  the repo because it holds private data.
+- **Mock hub:** moved it to `tools/mock_hub.py`.
+- **Memory note:** saved one saying where all of this is.
+- **Git:** committed `94e6222` and tagged it `restore-2026-11-29`.
+
+**User:**
+> Yes, push
+
+**Reply:** Pushed `main` and the tag `restore-2026-11-29` to GitHub (CodeSamhita/LEO-SmartSwitch).
+
+## 2026-12-02
+
+**User:**
+> @"D:\USER\Downloads\leo_tank_monitor_ui_preview.html" @"D:\USER\Downloads\leo-dashboard.html"
+> once upon a time i had this desgin and ideas in mind.
+
+**Reply:** Read both old designs and compared them with the current hub app.
+- **Tank preview:** a single-tank phone page in a neon / monospace style. It has a tank drawing with water fill and
+  % marks, and sensor cards for the ultrasonic sensor, the light sensor and LEDs, and the buzzer with its reason. It
+  also has system info (chip, temperature, IP, signal, uptime, storage, readings today) and a "today" level graph
+  with min / max / avg.
+- **Smart-home dashboard:** eight sections: Dashboard, Nodes, Energy, Schedules, Modes, Vibe, Activity, Settings.
+- **Already in the app:** live control, the energy chart with kWh and cost, one-off timers, night lock, Activity
+  with filters, LED colours, and a WiFi setup page.
+- **Not built yet:**
+  - weekly schedules with repeat days
+  - morning, away and eco modes
+  - rooms with icons
+  - summary tiles on Home: switches on, power now, today's cost
+  - a monthly energy view
+  - alerts for high power or a device going offline
+  - a WiFi scan list
+  - time zone and energy-rate settings in the UI
+  - config export / backup
+  - tank min / max / avg for today, and a richer tank status
+- The comparison is in the chat reply. The short backlog is in `NOTES.md` under Known issues / TODO.
+  Nothing was built yet.
+
+**User:**
+> try to build everthing at once.
+
+**Reply (stopped early: the usage limit was reached):**
+- **Built in `LEO_Hub/LEO_Hub.ino` (hub 2.10.0, compiles at 40% of flash), not flashed, tested or committed:**
+  - weekly schedules
+  - away and eco modes
+  - rooms
+  - high-power and offline alerts
+  - a time zone setting
+  - a WiFi scan
+  - backup download / restore
+  - a 30-day energy view
+  - Home summary tiles
+  - richer tank status, and Avg on the tank chart
+  - a new **Smart** tab
+- **Mock hub:** `tools/mock_hub.py` has fake versions of the new endpoints.
+- **Browser test not done:** the page redirected to the real hub at `leohub.local`. Nothing was changed there.
+
+## 2026-12-03
+
+**User:**
+> can you give preview?
+
+**Reply:** Opened the new hub 2.10.0 web app in the in-app browser, at phone size, against the mock hub.
+- **Mock fix:** `tools/mock_hub.py` now stops the page jumping to the real hub at `leohub.local`.
+- **Checked and working:**
+  - Home: tiles, room cards and the high-power banner.
+  - Smart tab: schedules (Morning routine filled in and added correctly), away and eco modes, editing rooms, alerts.
+  - Hub page: WiFi scan list, backup buttons and time zone.
+  - Tank page: level sensor, buzzer and running time, with Low / Avg / High.
+  - Switch page: the 30-day view.
+- **Bug fixed:** the Time card stayed empty until the next live update. It now fills in when the Hub page opens.
+- Still not flashed to the real hub or committed.
+
+**User:**
+> Yes, update the hub
+
+**Reply:** Built hub 2.10.0 (`C:\Users\balak\arduino-cli-leo\build-hub\LEO_Hub.ino.bin`, 40% of flash), but couldn't send it.
+- This PC is on a different network (10.237.4.x, maybe a phone hotspot), not the home WiFi (192.168.1.x).
+- The hub at 192.168.1.115 / leohub.local can't be reached from here.
+- Nothing was sent to the hub.
+
+**User:**
+> It's on home WiFi
+
+**Reply:** Updated the hub over WiFi from 2.9.1 to **2.10.0**.
+- **Check:** after the restart it reports 2.10.0 and serves the Smart tab, Time card and new endpoints. The tank reconnected (1.13.1).
+- **Smart Switch is offline:** it was already offline before the update. The hub last heard it at 07:58 today, at -78 dBm, so it's probably unpowered or out of range. No Smart settings are saved on the hub yet.
+- **Not done yet:** commit and push the 2.10.0 code.
+
+**User:**
+> Yes, commit and push
+
+**Reply:** Committed the hub 2.10.0 code, mock hub, README, NOTES.md and CHAT_LOG.md on `main` and pushed to GitHub (CodeSamhita/LEO-SmartSwitch).

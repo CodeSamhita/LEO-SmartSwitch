@@ -45,7 +45,7 @@
 #include <time.h>
 #include <vector>
 
-#define HUB_FW            "2.9.1"
+#define HUB_FW            "2.10.0"
 #define HUB_MDNS          "leohub"
 #define MAX_DEV           16
 #define OFFLINE_MS        9000      // edge counted offline after this long without a verified packet
@@ -171,6 +171,12 @@ Hist hist[4];
 #define RELH_FILE "/relh.bin"                // switch usage: seconds ON per relay per hour, 7 days
 struct RelH { bool used; uint8_t mac[6]; uint32_t lastHour; uint16_t s[4][HIST_HOURS]; };
 RelH relh[2];
+#define RELD_DAYS 62
+#define RELD_FILE "/reld.bin"                // switch usage: seconds ON per relay per local day, 62 days (30-day view)
+struct RelD { bool used; uint8_t mac[6]; uint32_t lastDay; uint32_t s[4][RELD_DAYS]; };
+RelD reld[2];
+struct RRef  { uint8_t mac[6]; uint8_t idx; };                    // one relay: device MAC + relay number (Smart tab)
+struct Sched { bool on; uint8_t mac[6]; int8_t idx; uint8_t act; uint16_t t; uint8_t days; };   // weekly schedule: idx -1 = every relay in use; days bit 0 = Sunday
 QueueHandle_t rxq, txq, txres;
 
 Preferences prefs;
@@ -246,6 +252,12 @@ uint8_t  gMin[3] = { 1, 1, 1 };          // colour calibration: lowest R/G/B val
 uint32_t hubTestUntil = 0; uint8_t hubTestCol[3] = { 255, 255, 255 }, hubTestMin[3] = { 1, 1, 1 }, hubTestK = 5;   // LED calibration test
 uint16_t gPriceDay = 616, gPriceNight = 616;   // electricity price, paise per kWh, in / outside the daytime hours (BESCOM LT domestic: Rs 5.80 + 36 p surcharge)
 bool     gInit = false;                  // copied once from the tank's own values when upgrading
+String   gTz = "IST-5:30";               // time zone (POSIX TZ string) for schedules, night lock, logs and the clock sent to devices
+bool tzOk(const String& s) {             // letters, digits and <>+-:,./ only, 3-47 characters
+  if (s.length() < 3 || s.length() > 47) return false;
+  for (size_t i = 0; i < s.length(); ++i) { char c = s[i]; if (!isalnum((unsigned char)c) && !strchr("<>+-:,./", c)) return false; }
+  return true;
+}
 bool okPeriod(int p) { return p == 1000 || p == 2000 || p == 2500 || p == 5000 || p == 10000; }
 void globalsSave() {
   prefs.putUChar("gqf", gQuietFrom); prefs.putUChar("gqt", gQuietTo); prefs.putUChar("gdf", gDayFrom); prefs.putUChar("gdt", gDayTo);
@@ -412,6 +424,26 @@ void relhAdvance(uint32_t hour) {
     for (uint32_t s = 1; s <= gap && s <= HIST_HOURS; ++s) for (int r = 0; r < 4; ++r) h.s[r][(h.lastHour + s) % HIST_HOURS] = 0;
     h.lastHour = hour; }
 }
+/* local time zone offset in seconds (works for any POSIX TZ, including summer time) and the local day number */
+int32_t tzOffset() {
+  time_t n = time(nullptr); struct tm t; localtime_r(&n, &t);
+  int32_t o = (t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec) - (int32_t)(n % 86400);
+  if (o > 14 * 3600) o -= 86400; if (o < -12 * 3600) o += 86400;
+  return o;
+}
+uint32_t localDay() { return (uint32_t)(((int64_t)time(nullptr) + tzOffset()) / 86400); }
+RelD* reldFor(const uint8_t* mac, uint32_t createDay) {
+  for (int k = 0; k < 2; ++k) if (reld[k].used && !memcmp(reld[k].mac, mac, 6)) return &reld[k];
+  if (!createDay) return nullptr;
+  for (int k = 0; k < 2; ++k) if (!reld[k].used) { memset(&reld[k], 0, sizeof(RelD)); reld[k].used = true; memcpy(reld[k].mac, mac, 6); reld[k].lastDay = createDay; return &reld[k]; }
+  return nullptr;
+}
+void reldAdvance(uint32_t day) {
+  for (int k = 0; k < 2; ++k) { RelD& h = reld[k]; if (!h.used || day == h.lastDay) continue;
+    uint32_t gap = day > h.lastDay ? day - h.lastDay : RELD_DAYS;
+    for (uint32_t s = 1; s <= gap && s <= RELD_DAYS; ++s) for (int r = 0; r < 4; ++r) h.s[r][(h.lastDay + s) % RELD_DAYS] = 0;
+    h.lastDay = day; }
+}
 /* relay timers: "off in 30 min" / "off at 23:00" - kept by the hub (RAM; a hub restart cancels them) */
 String relayName(const Dev& d, int r);
 void queueCmd(const uint8_t* mac, uint8_t cmd, uint8_t idx, uint8_t val, float f, const char* text);
@@ -429,12 +461,14 @@ void relayTimerTick() {
 void histDrop(const uint8_t* mac) {
   Hist* h = histFor(mac, 0); if (h) h->used = false;
   RelH* rh = relhFor(mac, 0); if (rh) rh->used = false;
+  RelD* rd = reldFor(mac, 0); if (rd) rd->used = false;
   for (int j = 0; j < 4; ++j) if (fine[j].used && !memcmp(fine[j].mac, mac, 6)) fine[j].used = false;
 }
 void histSave() {
   File f = LittleFS.open(HIST_FILE, "w"); if (!f) return;
   uint32_t magic = 0x4C484932; f.write((uint8_t*)&magic, 4); f.write((uint8_t*)hist, sizeof(hist)); f.close();
   File g = LittleFS.open(RELH_FILE, "w"); if (g) { uint32_t m2 = 0x4C524831; g.write((uint8_t*)&m2, 4); g.write((uint8_t*)relh, sizeof(relh)); g.close(); }
+  File e = LittleFS.open(RELD_FILE, "w"); if (e) { uint32_t m3 = 0x4C524431; e.write((uint8_t*)&m3, 4); e.write((uint8_t*)reld, sizeof(reld)); e.close(); }
 }
 void histLoad() {
   File f = LittleFS.open(HIST_FILE, "r"); if (!f) return;
@@ -444,17 +478,23 @@ void histLoad() {
   f.close();
   File g = LittleFS.open(RELH_FILE, "r");
   if (g) { uint32_t m2 = 0; if (!(g.size() == 4 + sizeof(relh) && g.read((uint8_t*)&m2, 4) == 4 && m2 == 0x4C524831 && g.read((uint8_t*)relh, sizeof(relh)) == sizeof(relh))) memset(relh, 0, sizeof(relh)); g.close(); }
+  File e = LittleFS.open(RELD_FILE, "r");
+  if (e) { uint32_t m3 = 0; if (!(e.size() == 4 + sizeof(reld) && e.read((uint8_t*)&m3, 4) == 4 && m3 == 0x4C524431 && e.read((uint8_t*)reld, sizeof(reld)) == sizeof(reld))) memset(reld, 0, sizeof(reld)); e.close(); }
 }
 void histTick() {                       // once a second from loop(): advance slots, then add the current values
   if (!timeValid()) return;
   uint32_t slot = (uint32_t)time(nullptr) / HIST_STEP; bool save = false;
   uint32_t hour = (uint32_t)time(nullptr) / 3600;
   relhAdvance(hour);
-  { struct { uint8_t mac[6]; uint8_t mask; } sw[2]; int ns = 0;     // seconds ON per relay this hour
+  uint32_t day = localDay();
+  reldAdvance(day);
+  { struct { uint8_t mac[6]; uint8_t mask; } sw[2]; int ns = 0;     // seconds ON per relay this hour (and this day)
     { DevGuard g; for (int i = 0; i < MAX_DEV && ns < 2; ++i) { Dev& d = devs[i];
         if (d.used && d.type == DEV_SWITCH && d.maskKnown && d.lastSeen && millis() - d.lastSeen < OFFLINE_MS) { memcpy(sw[ns].mac, d.mac, 6); sw[ns].mask = d.onMask; ns++; } } }
-    for (int k = 0; k < ns; ++k) { RelH* rh = relhFor(sw[k].mac, hour); if (!rh) continue;
-      for (int r = 0; r < 4; ++r) if ((sw[k].mask & (1 << r)) && rh->s[r][hour % HIST_HOURS] < 3600) rh->s[r][hour % HIST_HOURS]++; } }
+    for (int k = 0; k < ns; ++k) { RelH* rh = relhFor(sw[k].mac, hour); RelD* rd = reldFor(sw[k].mac, day);
+      for (int r = 0; r < 4; ++r) if (sw[k].mask & (1 << r)) {
+        if (rh && rh->s[r][hour % HIST_HOURS] < 3600) rh->s[r][hour % HIST_HOURS]++;
+        if (rd && rd->s[r][day % RELD_DAYS] < 86400) rd->s[r][day % RELD_DAYS]++; } } }
   for (int k = 0; k < 4; ++k) {                                // hourly averages (7 days)
     Hist& h = hist[k]; if (!h.used || hour == h.lastHour) continue;
     if (!h.lastHour) { h.lastHour = hour; continue; }
@@ -894,7 +934,7 @@ void wifiTick() {
       dbg("WiFi connected " + WiFi.localIP().toString() + " ch " + String(WiFi.channel()) + " rssi " + String(WiFi.RSSI()));
       apStop();
       MDNS.end(); if (MDNS.begin(HUB_MDNS)) { MDNS.addService("http", "tcp", 80); MDNS.addService("leohub", "tcp", 80); }
-      configTzTime("IST-5:30", "pool.ntp.org", "time.google.com");
+      configTzTime(gTz.c_str(), "pool.ntp.org", "time.google.com");
       stateDirty = true;
     }
   }
@@ -908,11 +948,189 @@ void wifiTick() {
   if (cfgSsid.length() && millis() - lastStaTry > STA_RETRY_MS) staBegin();
 }
 
+/* ---------------------- automations (Smart tab) --------------------- */
+/* Kept in /auto.json and edited from the Smart tab. The hub runs them itself, so they work with no browser open:
+     sched  : weekly schedules - a relay (or every relay in use) ON or OFF at a time on chosen days
+     rooms  : groups of relays with a name and icon (used by the web app for room cards and room on/off)
+     away   : lights go on and off at random in an evening window, so the home looks lived in
+     eco    : lights that stay ON this many minutes turn OFF by themselves
+     alerts : banner + Activity entry when power goes above a limit, banner when a device is offline
+   A relay is written "aa:bb:cc:dd:ee:ff/2" (device MAC / relay number from 0). */
+#define AUTO_FILE "/auto.json"
+#define MAX_SCHED 24
+#define MAX_REF   16
+Sched scheds[MAX_SCHED]; int schedN = 0;
+bool awayOn = false; uint16_t awayFrom = 18 * 60, awayTo = 23 * 60; RRef awayRefs[MAX_REF]; int awayN = 0;
+uint16_t ecoMins = 0; RRef ecoRefs[MAX_REF]; int ecoN = 0;
+uint16_t alertWatts = 0; bool alertOffline = true;
+bool powerHigh = false; float powerNow = 0;
+String autoJson = "{}";                 // the whole file as last saved (the web app reads it back)
+SemaphoreHandle_t autoLock;
+struct AutoGuard { AutoGuard() { xSemaphoreTake(autoLock, portMAX_DELAY); } ~AutoGuard() { xSemaphoreGive(autoLock); } };
+
+bool parseRef(const char* s, RRef& r) {
+  if (!s) return false; String t(s); int sl = t.indexOf('/'); if (sl < 0) return false;
+  int k = t.substring(sl + 1).toInt(); if (k < 0 || k > 3) return false;
+  if (!parseMac(t.substring(0, sl), r.mac)) return false;
+  r.idx = k; return true;
+}
+int parseRefs(JsonVariant a, RRef* out, int max) {
+  int n = 0; if (!a.is<JsonArray>()) return 0;
+  for (JsonVariant v : a.as<JsonArray>()) if (n < max && v.is<const char*>() && parseRef(v.as<const char*>(), out[n])) n++;
+  return n;
+}
+void autoApply(JsonDocument& d) {       // fill the run-time tables from the JSON (caller holds autoLock)
+  schedN = 0;
+  for (JsonVariant v : d["sched"].as<JsonArray>()) {
+    if (schedN >= MAX_SCHED) break; Sched& s = scheds[schedN];
+    String m = v["mac"] | ""; if (!parseMac(m, s.mac)) continue;
+    int idx = v["idx"] | -1, t = v["t"] | -1, days = v["days"] | 127;
+    if (idx < -1 || idx > 3 || t < 0 || t >= 1440 || days <= 0 || days > 127) continue;
+    s.on = v["on"] | true; s.idx = idx; s.act = (v["act"] | 1) ? 1 : 0; s.t = t; s.days = days; schedN++;
+  }
+  JsonObject a = d["away"]; awayOn = a["on"] | false;
+  awayFrom = constrain((int)(a["from"] | 18 * 60), 0, 1439); awayTo = constrain((int)(a["to"] | 23 * 60), 0, 1439);
+  awayN = parseRefs(a["relays"], awayRefs, MAX_REF);
+  JsonObject e = d["eco"]; ecoMins = constrain((int)(e["mins"] | 0), 0, 1440); ecoN = parseRefs(e["relays"], ecoRefs, MAX_REF);
+  JsonObject al = d["alerts"]; alertWatts = constrain((int)(al["watts"] | 0), 0, 20000); alertOffline = al["offline"] | true;
+}
+void autoLoad() {
+  JsonDocument d; File f = LittleFS.open(AUTO_FILE, "r");
+  if (f) { if (deserializeJson(d, f)) d.clear(); f.close(); }
+  if (!d.is<JsonObject>()) d.to<JsonObject>();
+  AutoGuard g; autoApply(d); autoJson = ""; serializeJson(d, autoJson);
+}
+void autoSave(JsonDocument& d) {        // caller holds autoLock
+  autoApply(d); autoJson = ""; serializeJson(d, autoJson);
+  File f = LittleFS.open(AUTO_FILE, "w"); if (f) { f.print(autoJson); f.close(); }
+}
+
+/* switch one relay (idx 0-3) or every relay in use (idx -1) ON or OFF, like a tap in the app; logged with the reason */
+bool relaySet(const uint8_t* mac, int idx, bool val, const String& why) {
+  int i; String dn, rn; uint8_t hide = 0, n = 4;
+  { DevGuard g; i = findDev(mac); if (i < 0 || devs[i].type != DEV_SWITCH) return false;
+    Dev& d = devs[i]; dn = d.name; rn = idx < 0 ? String("all") : relayName(d, idx); hide = d.hideMask; n = d.n ? d.n : 4; }
+  if (val && lockActive()) { activity("BLOCKED by night lock: " + dn + ": " + rn + " ON (" + why + ")", true); return false; }
+  { DevGuard g; Dev& d = devs[i]; uint8_t m = d.onMask;
+    if (idx >= 0) { if (val) m |= (1 << idx); else m &= ~(1 << idx); }
+    else m = val ? (uint8_t)(((1 << n) - 1) & ~hide) | (d.onMask & hide) : 0;
+    d.expectMask = m; d.expectValid = 1; d.expectAt = millis(); d.onMask = m; stateDirty = true; }
+  if (idx < 0 && val && hide) { for (int k = 0; k < n; ++k) if (!(hide & (1 << k))) queueCmd(mac, C_RELAY, k, 1, 0, ""); }
+  else if (idx < 0) queueCmd(mac, C_ALL, 0, val ? 1 : 0, 0, "");
+  else queueCmd(mac, C_RELAY, idx, val ? 1 : 0, 0, "");
+  activity(dn + ": " + rn + (val ? " ON" : " OFF") + " (" + why + ")", false);
+  return true;
+}
+bool relayIsOn(const RRef& r) { DevGuard g; int i = findDev(r.mac); return i >= 0 && (devs[i].onMask & (1 << r.idx)); }
+
+bool inWindow(int m, int from, int to) { return from == to ? false : from < to ? (m >= from && m < to) : (m >= from || m < to); }
+void autoTick() {                       // once a second from loop()
+  // total power and the high-power alert (works without the clock)
+  float w = 0;
+  { DevGuard g; for (int i = 0; i < MAX_DEV; ++i) { Dev& d = devs[i];
+      if (d.used && d.type == DEV_SWITCH && d.infoKnown && d.lastSeen && millis() - d.lastSeen < OFFLINE_MS)
+        for (int r = 0; r < 4; ++r) if (d.onMask & (1 << r)) w += d.watts[r]; } }
+  powerNow = w;
+  { static uint32_t hiSince = 0; uint16_t lim; { AutoGuard g; lim = alertWatts; }
+    if (lim && w > lim) {
+      if (!hiSince) hiSince = millis() | 1;
+      if (!powerHigh && millis() - hiSince > 10000) { powerHigh = true; stateDirty = true; activity("Alert: high power " + String((int)(w + 0.5f)) + " W (limit " + String(lim) + " W)", false); }
+    } else { hiSince = 0; if (powerHigh) { powerHigh = false; stateDirty = true; activity("Power back to " + String((int)(w + 0.5f)) + " W, below the alert limit", false); } }
+  }
+  // eco: how long each relay has been ON (counted even while eco is off, so turning it on uses the real on-time)
+  static uint32_t onSince[MAX_DEV][4];
+  struct Due { uint8_t mac[6]; int r; };
+  Due ecoDue[4]; int ne = 0; uint16_t em; RRef eref[MAX_REF]; int en;
+  { AutoGuard g; em = ecoMins; en = ecoN; memcpy(eref, ecoRefs, sizeof(eref)); }
+  { DevGuard g; for (int i = 0; i < MAX_DEV; ++i) { Dev& d = devs[i];
+      for (int r = 0; r < 4; ++r) {
+        if (!d.used || d.type != DEV_SWITCH || !(d.onMask & (1 << r))) { onSince[i][r] = 0; continue; }
+        if (!onSince[i][r]) onSince[i][r] = millis() | 1;
+        if (!em || ne >= 4 || millis() - onSince[i][r] < em * 60000UL) continue;
+        bool listed = false; for (int k = 0; k < en; ++k) if (eref[k].idx == r && !memcmp(eref[k].mac, d.mac, 6)) listed = true;
+        if (listed) { memcpy(ecoDue[ne].mac, d.mac, 6); ecoDue[ne].r = r; ne++; onSince[i][r] = 0; }
+      } } }
+  for (int k = 0; k < ne; ++k) relaySet(ecoDue[k].mac, ecoDue[k].r, false, "eco: on for " + String(em) + " min");
+
+  if (!timeValid()) return;
+  time_t now = time(nullptr); struct tm tm; localtime_r(&now, &tm);
+  int mins = tm.tm_hour * 60 + tm.tm_min;
+  // weekly schedules, once at the start of each minute
+  static int lastMin = -1;
+  if (mins != lastMin) {
+    lastMin = mins; Sched due[MAX_SCHED]; int n = 0;
+    { AutoGuard g; for (int k = 0; k < schedN; ++k) if (scheds[k].on && scheds[k].t == mins && (scheds[k].days & (1 << tm.tm_wday))) due[n++] = scheds[k]; }
+    for (int k = 0; k < n; ++k) relaySet(due[k].mac, due[k].idx, due[k].act, "schedule " + hm12(due[k].t));
+  }
+  // away mode: inside the window, every 10-40 minutes one chosen light flips; at the end the ones it lit go OFF
+  static RRef lit[MAX_REF]; static int litN = 0; static uint32_t nextFlip = 0;
+  bool on; int from, to, an; RRef aref[MAX_REF];
+  { AutoGuard g; on = awayOn; from = awayFrom; to = awayTo; an = awayN; memcpy(aref, awayRefs, sizeof(aref)); }
+  if (on && an && inWindow(mins, from, to)) {
+    if (!nextFlip || (int32_t)(millis() - nextFlip) >= 0) {
+      nextFlip = millis() + (uint32_t)(10 + esp_random() % 31) * 60000UL;
+      RRef r = aref[esp_random() % an];
+      bool isOn = relayIsOn(r);
+      int at = -1; for (int k = 0; k < litN; ++k) if (lit[k].idx == r.idx && !memcmp(lit[k].mac, r.mac, 6)) at = k;
+      if (isOn) { relaySet(r.mac, r.idx, false, "away mode"); if (at >= 0) lit[at] = lit[--litN]; }
+      else if (!lockActive()) { if (relaySet(r.mac, r.idx, true, "away mode") && at < 0 && litN < MAX_REF) lit[litN++] = r; }
+    }
+  } else {
+    nextFlip = 0;
+    for (int k = 0; k < litN; ++k) if (relayIsOn(lit[k])) relaySet(lit[k].mac, lit[k].idx, false, "away mode ended");
+    litN = 0;
+  }
+}
+
+/* Home settings from JSON (Hub page, or a backup being restored); false = a value out of range, nothing changed */
+bool globalsApply(JsonVariant j) {
+  int qf = j["quietFrom"] | (int)gQuietFrom, qt = j["quietTo"] | (int)gQuietTo, df = j["dayFrom"] | (int)gDayFrom, dt = j["dayTo"] | (int)gDayTo;
+  int ld = j["ledDay"] | (int)gLedDay, ln = j["ledNight"] | (int)gLedNight, lon = j["litOn"] | (int)gLitOn, loff = j["litOff"] | (int)gLitOff;
+  int ls = j["ledStyle"] | (int)gLedStyle, lp = j["ledPeriod"] | (int)gLedPeriod;
+  long okc = j["okColor"] | (long)(((uint32_t)gOk[0] << 16) | (gOk[1] << 8) | gOk[2]);
+  int pd = j["priceDay"] | (int)gPriceDay, pn = j["priceNight"] | (int)gPriceNight;
+  int mn[3]; { const char* ks[3] = { "minR", "minG", "minB" }; for (int c = 0; c < 3; ++c) mn[c] = j[ks[c]] | (int)gMin[c]; }
+  String tz = j["tz"] | gTz;
+  if (pd < 0 || pd > 5000 || pn < 0 || pn > 5000 || !tzOk(tz) ||
+      qf < 0 || qf > 23 || qt < 0 || qt > 23 || df < 0 || df > 23 || dt < 0 || dt > 23 || ld < 0 || ld > 255 || ln < 0 || ln > 255 ||
+      lon < 10 || lon > 4095 || loff < 5 || loff >= lon || ls < 0 || ls > 4 || !okPeriod(lp) || okc < 0 || okc > 0xFFFFFF) return false;
+  gPriceDay = pd; gPriceNight = pn;
+  if (j["viewOn"].is<bool>()) gViewOn = j["viewOn"].as<bool>();   // read-only tank view on port 8080
+  for (int c = 0; c < 3; ++c) if (mn[c] >= 0 && mn[c] <= 80) gMin[c] = mn[c];   // colour calibration
+  gQuietFrom = qf; gQuietTo = qt; gDayFrom = df; gDayTo = dt; gLedDay = ld; gLedNight = ln; gLitOn = lon; gLitOff = loff;
+  gLedStyle = ls; gLedPeriod = lp; gOk[0] = (okc >> 16) & 255; gOk[1] = (okc >> 8) & 255; gOk[2] = okc & 255;
+  if (tz != gTz) { gTz = tz; prefs.putString("tz", gTz); setenv("TZ", gTz.c_str(), 1); tzset(); }
+  globalsSave(); stateDirty = true;
+  return true;
+}
+
+/* backup of everything the hub keeps (no passwords): Home settings, night lock, automations, device names, hidden relays.
+   Relay names / watts and tank settings live on the devices themselves; they are in the file for reference only. */
+String backupJson() {
+  JsonDocument d; d["leo"] = "hub-backup"; d["v"] = 1; d["fw"] = HUB_FW; d["id"] = hubId; d["at"] = timeValid() ? (long)time(nullptr) : 0;
+  JsonObject h = d["hub"].to<JsonObject>();
+  h["name"] = hubName; h["tz"] = gTz;
+  h["quietFrom"] = gQuietFrom; h["quietTo"] = gQuietTo; h["dayFrom"] = gDayFrom; h["dayTo"] = gDayTo;
+  h["ledDay"] = gLedDay; h["ledNight"] = gLedNight; h["litOn"] = gLitOn; h["litOff"] = gLitOff;
+  h["ledStyle"] = gLedStyle; h["ledPeriod"] = gLedPeriod; h["okColor"] = (long)(((uint32_t)gOk[0] << 16) | (gOk[1] << 8) | gOk[2]);
+  h["priceDay"] = gPriceDay; h["priceNight"] = gPriceNight; h["minR"] = gMin[0]; h["minG"] = gMin[1]; h["minB"] = gMin[2]; h["viewOn"] = gViewOn;
+  JsonObject l = h["lock"].to<JsonObject>(); l["manual"] = lockManual; l["sched"] = lockSched; l["from"] = hhmm(lockFrom); l["to"] = hhmm(lockTo);
+  JsonArray a = d["devices"].to<JsonArray>();
+  { DevGuard g; for (int i = 0; i < MAX_DEV; ++i) { Dev& v = devs[i]; if (!v.used) continue;
+      JsonObject o = a.add<JsonObject>(); o["mac"] = macStr(v.mac); o["type"] = typeName(v.type); o["name"] = v.name; o["hide"] = v.hideMask;
+      if (v.type == DEV_SWITCH && v.infoKnown) { JsonArray rl = o["relays"].to<JsonArray>();
+        for (int r = 0; r < v.n; ++r) { JsonObject x = rl.add<JsonObject>(); x["name"] = v.rname[r]; x["watts"] = v.watts[r]; } } } }
+  { AutoGuard g; JsonDocument ad; if (!deserializeJson(ad, autoJson)) d["auto"] = ad; }
+  String s; serializeJson(d, s); return s;
+}
+
 /* ------------------------------ JSON ------------------------------- */
 String stateJson() {
   JsonDocument d;
   JsonObject h = d["hub"].to<JsonObject>();
-  h["name"] = hubName; h["id"] = hubId; h["fw"] = HUB_FW;
+  h["name"] = hubName; h["id"] = hubId; h["fw"] = HUB_FW; h["tz"] = gTz;
+  h["power"] = (int)(powerNow + 0.5f); h["powerHigh"] = powerHigh;
+  { AutoGuard g; h["alertWatts"] = alertWatts; h["alertOffline"] = alertOffline; }
   h["room"] = roomLight == 1 ? "bright" : roomLight == 0 ? "dark" : "unknown";
   { JsonObject g = h["global"].to<JsonObject>(); g["quietFrom"] = gQuietFrom; g["quietTo"] = gQuietTo; g["dayFrom"] = gDayFrom; g["dayTo"] = gDayTo;
     g["ledDay"] = gLedDay; g["ledNight"] = gLedNight; g["litOn"] = gLitOn; g["litOff"] = gLitOff;
@@ -1139,6 +1357,9 @@ static const char INDEX_HTML[] PROGMEM =
   ".dot{width:8px;height:8px;border-radius:50%;background:var(--mut);display:inline-block}\n"
   ".dot.on{background:var(--good)}.dot.off{background:var(--bad)}\n"
   ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}\n"
+  ".tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px}.tiles:empty{display:none}@media(min-width:600px){.tiles{grid-template-columns:repeat(4,1fr)}}\n"
+  ".tile{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;min-width:0}.tile span{display:block;font-size:11px;color:var(--mut);margin-bottom:2px}\n"
+  ".tile b{font-size:22px;font-weight:400;font-variant-numeric:tabular-nums}.tile b small{font-size:12px;color:var(--mut)}.tile>small{display:block;font-size:11px;color:var(--mut)}\n"
   ".card{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);padding:14px}\n"
   ".card.offline{opacity:.55}\n"
   ".chead{display:flex;align-items:center;gap:8px;margin-bottom:10px}\n"
@@ -1271,6 +1492,8 @@ static const char INDEX_HTML[] PROGMEM =
   "  <div id=\"banners\"></div>\n"
   "\n"
   "  <section class=\"page active\" id=\"p-home\">\n"
+  "    <div class=\"tiles\" id=\"tiles\"></div>\n"
+  "    <div id=\"rooms\"></div>\n"
   "    <div class=\"grid\" id=\"cards\"></div>\n"
   "    <div id=\"emer\" style=\"margin-top:12px\"></div>\n"
   "  </section>\n"
@@ -1288,6 +1511,10 @@ static const char INDEX_HTML[] PROGMEM =
   "      <div class=\"note\" id=\"pairmsg\" style=\"margin-top:6px\"></div>\n"
   "    </div>\n"
   "    <div id=\"devlist\"></div>\n"
+  "  </section>\n"
+  "\n"
+  "  <section class=\"page\" id=\"p-smart\">\n"
+  "    <div id=\"smart\"><div class=\"meta\">Loading…</div></div>\n"
   "  </section>\n"
   "\n"
   "  <section class=\"page\" id=\"p-activity\">\n"
@@ -1334,8 +1561,17 @@ static const char INDEX_HTML[] PROGMEM =
   "      <div class=\"meta\" id=\"netinfo\">—</div>\n"
   "      <label>Network name (SSID)</label><input id=\"ssid\">\n"
   "      <label>Password</label><input id=\"pass\" type=\"password\" placeholder=\"unchanged if empty\">\n"
-  "      <div class=\"row\"><button class=\"btn p\" onclick=\"saveWifi()\">Save &amp; reconnect</button></div>\n"
+  "      <div class=\"row\"><button class=\"btn p\" onclick=\"saveWifi()\">Save &amp; reconnect</button><button class=\"btn\" onclick=\"wifiScan()\">Scan for networks</button></div>\n"
+  "      <div class=\"slist\" id=\"scanlist\" style=\"padding:0\"></div>\n"
   "      <div class=\"note\" id=\"wifimsg\"></div>\n"
+  "    </div>\n"
+  "    <h3>Time</h3>\n"
+  "    <div class=\"card\" id=\"tzcard\"></div>\n"
+  "    <h3>Backup</h3>\n"
+  "    <div class=\"card\">\n"
+  "      <p class=\"note\" style=\"margin-top:0\">Saves Home settings, night lock, Smart settings (schedules, rooms, modes, alerts) and device names to a file. Passwords are never included.</p>\n"
+  "      <div class=\"row\"><a class=\"btn\" href=\"/api/export\" download=\"leo-hub-backup.json\" style=\"text-align:center;text-decoration:none\">Download backup</a><button class=\"btn\" onclick=\"$('#bkfile').click()\">Restore from file…</button></div>\n"
+  "      <input type=\"file\" id=\"bkfile\" accept=\".json,application/json\" style=\"display:none\" onchange=\"backupRestore(this)\">\n"
   "    </div>\n"
   "    <h3>Hub</h3>\n"
   "    <div class=\"card\">\n"
@@ -1377,6 +1613,7 @@ static const char INDEX_HTML[] PROGMEM =
   "<nav>\n"
   "  <button data-p=\"home\" class=\"sel\" onclick=\"nav('home')\">Home</button>\n"
   "  <button data-p=\"devices\" onclick=\"nav('devices')\">Devices</button>\n"
+  "  <button data-p=\"smart\" onclick=\"nav('smart')\">Smart</button>\n"
   "  <button data-p=\"activity\" onclick=\"nav('activity')\">Activity</button>\n"
   "  <button data-p=\"hub\" onclick=\"nav('hub')\">Hub</button>\n"
   "</nav>\n"
@@ -1434,11 +1671,12 @@ static const char INDEX_HTML[] PROGMEM =
   "function restoreRoute(){if(routed)return;routed=true;const [p,m,s]=location.hash.slice(1).split('/');\n"
   "  if(p==='tank'||p==='sw'){const d=S.devices.find(x=>x.mac===m)||S.devices.find(x=>x.type===(p==='tank'?'tank':'switch'));if(!d)return;\n"
   "    if(p==='tank')tankMac=d.mac;else swMac=d.mac;subSel[p]=s||'ov';nav(p)}\n"
-  "  else if(['devices','activity','hub','cal'].includes(p))nav(p)}\n"
+  "  else if(['devices','smart','activity','hub','cal'].includes(p))nav(p)}\n"
   "function nav(p){if(p!==page&&!leaveOk())return;if(p!==page)simStop(true);if(page==='cal'&&p!=='cal')calStop();page=p;document.body.classList.toggle('devpage',p==='tank'||p==='sw'||p==='cal');if(p==='cal')setTimeout(renderCal,0);   // device pages: no bottom bar (they have ‹ back)\n"
   "$$('.page').forEach(s=>s.classList.toggle('active',s.id==='p-'+p));\n"
   "  $$('nav button').forEach(b=>b.classList.toggle('sel',b.dataset.p===p));\n"
-  "  if(p==='devices'){devKeys='';render()} if(p==='hub'){loadHub();logOn()}else logOff(); if(p==='activity')loadActivity();\n"
+  "  if(p==='devices'){devKeys='';render()} if(p==='hub'){loadHub();logOn();tzKey='';renderTz()}else logOff(); if(p==='activity')loadActivity();\n"
+  "  if(p==='smart'){renderSmart();loadAuto().then(()=>{if(page==='smart')renderSmart()})}\n"
   "  if(p==='tank'){tsetKey='';renderTank();pageExtras('tank')} if(p==='sw'){swKey='';renderSw();pageExtras('sw')} window.scrollTo({top:0,behavior:'smooth'});route()}\n"
   "\n"
   "function render(){\n"
@@ -1450,12 +1688,15 @@ static const char INDEX_HTML[] PROGMEM =
   "  if(h.passwordSet===false)b+=`<div class=\"banner\"><b>⚠ No hub password yet — anyone on your WiFi can control your devices.</b><button class=\"btn\" onclick=\"nav('hub')\">Set one</button></div>`;\n"
   "  if(h.pairing>0)b+=`<div class=\"banner info\"><b>Adding devices for ${h.pairing}s more — power on the new device near the hub.</b><button class=\"btn\" onclick=\"post('/api/pairing',{secs:0})\">Stop</button></div>`;\n"
   "  else if(h.pending)b+=`<div class=\"banner info\"><b>A new device (${esc(h.pending)}) is asking to join.</b><button class=\"btn p\" onclick=\"openPairing()\">Allow</button></div>`;\n"
+  "  if(h.powerHigh)b+=`<div class=\"banner\"><b>⚡ High power: ${h.power} W — above your alert limit of ${h.alertWatts} W.</b><button class=\"btn\" onclick=\"nav('smart')\">Alerts</button></div>`;\n"
+  "  const offl=S.devices.filter(d=>!d.online);if(h.alertOffline!==false&&offl.length)b+=`<div class=\"banner\"><b>⚠ Offline: ${offl.map(d=>esc(d.name)).join(', ')}</b><button class=\"btn\" onclick=\"nav('devices')\">Devices</button></div>`;\n"
   "  $('#banners').innerHTML=b;\n"
+  "  if(!autoAt){autoAt=1;loadAuto().then(()=>{if(page==='home')renderRooms()})}\n"
   "  const pb=$('#pairbtn');if(pb)pb.textContent=h.pairing>0?('Waiting for the new device… '+h.pairing+'s'):'Start adding (2 minutes)';\n"
   "  const pm=$('#pairmsg');if(pm){if(h.pairing>0&&pairBase){const nw=S.devices.filter(d=>!pairBase.includes(d.mac));pm.innerHTML=nw.length?('✅ Added: '+nw.map(d=>'<b>'+esc(d.name)+'</b>').join(', ')):'Looking for new devices…'}else if(!h.pairing)pairBase=null}\n"
-  "  if(page==='home'){renderHome();renderEmer()}\n"
+  "  if(page==='home'){renderTiles();renderRooms();renderHome();renderEmer()}\n"
   "  if(page==='devices')renderDevices();\n"
-  "  if(page==='hub'){renderLock();renderHomeSet();renderView()}\n"
+  "  if(page==='hub'){renderLock();renderHomeSet();renderView();renderTz()}\n"
   "  if(page==='tank')renderTank();\n"
   "  if(page==='sw')renderSw();\n"
   "}\n"
@@ -1752,6 +1993,9 @@ static const char INDEX_HTML[] PROGMEM =
   "      <div class=\"kv\"><span>Water depth</span><b>${ok?cmOf(t.level||0)+' cm':'no reading'}</b></div>\n"
   "      <div class=\"kv\"><span>Water distance</span><b>${ok?(t.dist||0).toFixed(1)+' cm':'no reading'}</b></div>\n"
   "      <div class=\"kv\"><span>Status</span><b class=\"${t.alert?'err':''}\">${esc(t.stateTxt||'')}</b></div>\n"
+  "      <div class=\"kv\"><span>Level sensor</span><b class=\"${ok?'':'err'}\">${ok?'OK':'No reading'}</b></div>\n"
+  "      <div class=\"kv\"><span>Buzzer</span><b>${buzzTxt(d)}</b></div>\n"
+  "      <div class=\"kv\"><span>Running for</span><b>${on?up(d.uptime||0):'offline'}</b></div>\n"
   "      ${t.ldr!==undefined?`<div class=\"kv\"><span>Room light</span><b>${esc(S.hub.room||'')} (${t.ldr} / 4095)</b></div>`:''}\n"
   "      <div class=\"kv\"><span>Signal</span><b>${on?d.rssi+' dBm':'offline'}</b></div>\n"
   "      <div class=\"kv\"><span>Firmware</span><b>${esc(d.fw||'')}</b></div></div></div>\n"
@@ -1909,8 +2153,8 @@ static const char INDEX_HTML[] PROGMEM =
   "  if(await post('/api/timer',{mac:swMac,idx:i,at:t})){tmOpen=-1;const [h,m]=t.split(':');toast('Off at '+hm(new Date(2000,0,1,+h,+m)));renderSw()}}\n"
   "async function tmCancel(i){if(await post('/api/timer',{mac:swMac,idx:i,mins:0})){tmOpen=-1;toast('Timer cancelled');renderSw()}}\n"
   "/* usage by light: stacked bars (hours or days), coloured per relay, with kWh and estimated cost */\n"
-  "async function loadUse(){const el=$('#swuse'),d=swDev();if(!el||!d)return;const h=await jget('/api/relayhist?mac='+encodeURIComponent(swMac));\n"
-  "  if(!h||!h.end){el.innerHTML='<div class=\"meta\">Collecting — usage per light appears within the hour.</div>';return}\n"
+  "async function loadUse(){const el=$('#swuse'),d=swDev();if(!el||!d)return;if(useMonth)return loadUseMonth(el,d);const h=await jget('/api/relayhist?mac='+encodeURIComponent(swMac));\n"
+  "  if(!h||!h.end){el.innerHTML=useSw()+'<div class=\"meta\">Collecting — usage per light appears within the hour.</div>';return}\n"
   "  const G=(S.hub||{}).global||{},pD=(G.priceDay||616)/100,pN=(G.priceNight||616)/100,rl=d.relays||[],N=h.r[0].length,endMs=h.end*1000;\n"
   "  const isDay=ts=>{const hh=new Date(ts).getHours(),a=G.dayFrom,b=G.dayTo;return a<b?(hh>=a&&hh<b):(hh>=a||hh<b)};\n"
   "  const week=chartRange==='week',yday=chartRange==='yday';let bars=[];   // each bar: {label, kwh[4], cost}\n"
@@ -1927,7 +2171,7 @@ static const char INDEX_HTML[] PROGMEM =
   "  bars.forEach((b,i)=>{let y=H-pb;b.kwh.forEach((e,r)=>{if(!e)return;const hh=(H-pb-8)*e/mx;y-=hh;svg+=`<rect x=\"${(5+i*bw+bw*.15).toFixed(1)}\" y=\"${y.toFixed(1)}\" width=\"${(bw*.7).toFixed(1)}\" height=\"${hh.toFixed(1)}\" rx=\"2\" fill=\"${RCOL[r]}\"><title>${b.label}: ${esc((rl[r]||{}).name||'')} ${(e*1000).toFixed(0)} Wh</title></rect>`});\n"
   "    if(week||i%6===0)svg+=`<text x=\"${(5+i*bw+bw/2).toFixed(1)}\" y=\"${H-3}\" fill=\"#64717d\" font-size=\"9\" text-anchor=\"middle\">${b.label}</text>`});\n"
   "  const span=week?'7 days':yday?'yesterday':'last 24 h',rs='₹';\n"
-  "  el.innerHTML=`<div class=\"chd\"><div><div class=\"cv\" style=\"color:var(--txt)\">${rs}${allC.toFixed(2)}</div><div class=\"meta\">estimated · ${span}</div></div><div class=\"cst\"><div><span>Energy</span><b>${allK.toFixed(2)} kWh</b></div><div><span>Per month</span><b>${rs}${(allC/(week?7:1)*30).toFixed(0)}</b></div></div></div>\n"
+  "  el.innerHTML=useSw()+`<div class=\"chd\"><div><div class=\"cv\" style=\"color:var(--txt)\">${rs}${allC.toFixed(2)}</div><div class=\"meta\">estimated · ${span}</div></div><div class=\"cst\"><div><span>Energy</span><b>${allK.toFixed(2)} kWh</b></div><div><span>Per month</span><b>${rs}${(allC/(week?7:1)*30).toFixed(0)}</b></div></div></div>\n"
   "    <svg viewBox=\"0 0 ${W} ${H}\" width=\"100%\" style=\"display:block\">${svg}</svg>\n"
   "    ${rl.map((r,i)=>r.used===false&&!tot[i]?'':`<div class=\"kv\"><span><span class=\"rdot\" style=\"background:${RCOL[i]}\"></span>${esc(r.name)}</span><b>${up(sec[i])} · ${tot[i].toFixed(2)} kWh · ${rs}${cst[i].toFixed(2)}</b></div><div class=\"bar\" style=\"margin:0 0 6px\"><i style=\"width:${allK?Math.round(tot[i]/allK*100):0}%;background:${RCOL[i]}\"></i></div>`).join('')}\n"
   "    <details class=\"more\"><summary>Price per unit</summary><div class=\"row\" style=\"align-items:center;gap:6px\"><span class=\"meta\" style=\"flex:0 0 auto\">Day ${rs}</span><input id=\"pDay\" type=\"number\" step=\"0.01\" value=\"${pD.toFixed(2)}\"><span class=\"meta\" style=\"flex:0 0 auto\">Night ${rs}</span><input id=\"pNight\" type=\"number\" step=\"0.01\" value=\"${pN.toFixed(2)}\"><button class=\"btn\" style=\"flex:0 0 64px\" onclick=\"savePrice()\">Save</button></div>\n"
@@ -2063,7 +2307,7 @@ static const char INDEX_HTML[] PROGMEM =
   "    g+=lbl(i,!k&&!week&&atEnd?'now':(chartRange==='week'?t.toLocaleDateString([], {weekday:'short'})+' '+hm(t):hm(t)),k===parts?'start':k?'middle':'end')}}\n"
   "  const last=pts[pts.length-1],water=unit==='%',col=water?'#4aa8ff':'#f5b841',hrsPer=h.step/3600,u=water?'%':'W',gid='cg'+box.slice(1);\n"
   "  const fv=x=>water?x.toFixed(1):String(Math.round(x)),avg=pts.reduce((a,x)=>a+x,0)/pts.length;\n"
-  "  const stats=water?[['Low',fv(Math.min(...pts))+'%'],['High',fv(Math.max(...pts))+'%']]\n"
+  "  const stats=water?[['Low',fv(Math.min(...pts))+'%'],['Avg',fv(avg)+'%'],['High',fv(Math.max(...pts))+'%']]\n"
   "    :[['Peak',Math.round(Math.max(...pts))+' W'],['Avg',Math.round(avg)+' W'],['Energy',(v.reduce((a,x)=>a+(x||0),0)*hrsPer/1000).toFixed(2)+' kWh']];\n"
   "  const liveDot=!week&&atEnd&&v[n-1]!=null?`<circle cx=\"${X(n-1)}\" cy=\"${Y(v[n-1])}\" r=\"7\" fill=\"${col}\" opacity=\".25\"><animate attributeName=\"r\" values=\"4;9;4\" dur=\"2.4s\" repeatCount=\"indefinite\"/><animate attributeName=\"opacity\" values=\".35;0;.35\" dur=\"2.4s\" repeatCount=\"indefinite\"/></circle><circle cx=\"${X(n-1)}\" cy=\"${Y(v[n-1])}\" r=\"3.5\" fill=\"${col}\" stroke=\"#0c0f12\" stroke-width=\"1.5\"/>`:'';\n"
   "  const res=(fineR?'every 10 s':week?'hourly':'5-min average')+note,anim=chartDrawn!==mac+chartRange;chartDrawn=mac+chartRange;   // draw-in only when the chart is new\n"
@@ -2215,6 +2459,138 @@ static const char INDEX_HTML[] PROGMEM =
   "function calCancel(){calStop();nav('hub')}\n"
   "/* read-only line for a device page: a global value, with where to change it */\n"
   "function globalNote(txt){return `<p class=\"note\">${txt} · <a href=\"#\" onclick=\"nav('hub');return false\" style=\"color:var(--acc)\">Home settings</a></p>`}\n"
+  "/* ===== Smart tab: schedules, modes, rooms, alerts (the hub runs them; no phone needed) ===== */\n"
+  "let A={sched:[],rooms:[],away:{},eco:{},alerts:{}},autoAt=0;\n"
+  "async function loadAuto(){const a=await jget('/api/auto');if(a){A=Object.assign({sched:[],rooms:[],away:{},eco:{},alerts:{}},a);autoAt=Date.now()}return A}\n"
+  "async function saveAuto(part,msg){if(await post('/api/auto',part)){Object.assign(A,part);if(msg)toast(msg);return true}toast('Could not save');return false}\n"
+  "const DAYS=['S','M','T','W','T','F','S'],DAYN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];\n"
+  "function relRefs(){const out=[];S.devices.filter(d=>d.type==='switch').forEach(d=>(d.relays||[]).forEach((r,i)=>{if(r.used!==false)out.push({ref:d.mac+'/'+i,mac:d.mac,i,name:r.name,dev:d.name,on:r.on,online:d.online})}));return out}\n"
+  "function refInfo(ref){const [mac,i]=ref.split('/'),d=S.devices.find(x=>x.mac===mac),r=d&&(d.relays||[])[+i];return {d,r,name:r?r.name:'Relay '+(+i+1),on:!!(r&&r.on),online:!!(d&&d.online)}}\n"
+  "function hhmmOf(m){return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}\n"
+  "function hm12m(m){return hm(new Date(2000,0,1,Math.floor(m/60),m%60))}\n"
+  "function daysTxt(b){if(b===127)return 'every day';if(b===62)return 'Mon–Fri';if(b===65)return 'weekends';return DAYN.filter((_,i)=>b&(1<<i)).join(' ')}\n"
+  "function refChips(id,sel){return `<div class=\"chips\" id=\"${id}\">${relRefs().map(x=>`<button class=\"chip ${sel.includes(x.ref)?'sel':''}\" data-ref=\"${x.ref}\" onclick=\"this.classList.toggle('sel')\">${esc(x.name)}</button>`).join('')||'<span class=\"meta\">No switch relays yet</span>'}</div>`}\n"
+  "function chipVals(id){return [...document.querySelectorAll('#'+id+' .chip.sel')].map(b=>b.dataset.ref)}\n"
+  "function schedTarget(s){if(s.idx<0){const d=S.devices.find(x=>x.mac===s.mac);return 'All lights'+(d?' · '+esc(d.name):'')}return esc(refInfo(s.mac+'/'+s.idx).name)}\n"
+  "function renderSmart(){const box=$('#smart');if(!box)return;const sw=S.devices.filter(d=>d.type==='switch'),L=(S.hub||{}).lock||{};\n"
+  "  const sc=(A.sched||[]).map((s,k)=>Object.assign({k},s)).sort((a,b)=>a.t-b.t);\n"
+  "  const aw=A.away||{},ec=A.eco||{},al=A.alerts||{};\n"
+  "  box.innerHTML=`<h3 style=\"margin-top:4px\">Schedules</h3><div class=\"card\">\n"
+  "    ${sc.length?sc.map(s=>`<div class=\"switchrow\" style=\"margin:0;padding:8px 0;border-bottom:1px dashed #1e2731\"><span><b>${hm12m(s.t)}</b> · ${schedTarget(s)} <b style=\"color:${s.act?'var(--good)':'var(--mut)'}\">${s.act?'ON':'OFF'}</b><br><span class=\"meta\">${daysTxt(s.days)}${s.on===false?' · paused':''}</span></span>\n"
+  "      <button class=\"tgl ${s.on!==false?'on':''}\" onclick=\"schedToggle(${s.k})\"></button><button class=\"btn d\" style=\"flex:0 0 40px;padding:6px\" onclick=\"schedDel(${s.k})\">✕</button></div>`).join(''):'<p class=\"note\" style=\"margin:0\">No schedules yet. The hub switches lights at the set times, even with no phone open.</p>'}\n"
+  "    <details class=\"more\" id=\"schAdd\"><summary>Add a schedule</summary>\n"
+  "      <label>Light</label><select id=\"scRef\">${sw.map(d=>`<option value=\"${d.mac}/-1\">All lights · ${esc(d.name)}</option>`).join('')}${relRefs().map(x=>`<option value=\"${x.ref}\">${esc(x.name)}</option>`).join('')}</select>\n"
+  "      <div class=\"row\"><div><label>Turn</label><select id=\"scAct\"><option value=\"1\">ON</option><option value=\"0\">OFF</option></select></div><div><label>At</label><input type=\"time\" id=\"scT\" value=\"06:30\"></div></div>\n"
+  "      <label>Days</label><div class=\"chips\" id=\"scDays\">${DAYS.map((d,i)=>`<button class=\"chip sel\" data-d=\"${i}\" onclick=\"this.classList.toggle('sel')\">${d}</button>`).join('')}</div>\n"
+  "      <div class=\"row\"><button class=\"btn p\" onclick=\"schedAdd()\">Add schedule</button></div></details>\n"
+  "    <div class=\"row\"><button class=\"btn\" onclick=\"schedPreset('morning')\">🌅 Morning routine</button><button class=\"btn\" onclick=\"schedPreset('night')\">🌙 All off at night</button></div></div>\n"
+  "  <h3>Modes</h3>\n"
+  "  <div class=\"card\"><div class=\"switchrow\" style=\"margin:0\"><span><b>🧳 Away mode</b><br><span class=\"meta\">Lights go on and off at random in the evening, so the home looks lived in</span></span><button class=\"tgl ${aw.on?'on':''}\" id=\"awOn\" onclick=\"this.classList.toggle('on')\"></button></div>\n"
+  "    <div class=\"row\"><div><label>From</label><input type=\"time\" id=\"awF\" value=\"${hhmmOf(aw.from!=null?aw.from:1080)}\"></div><div><label>Until</label><input type=\"time\" id=\"awT\" value=\"${hhmmOf(aw.to!=null?aw.to:1380)}\"></div></div>\n"
+  "    <label>Lights to use</label>${refChips('awR',aw.relays||[])}\n"
+  "    <div class=\"row\"><button class=\"btn p\" onclick=\"awaySave()\">Save away mode</button></div></div>\n"
+  "  <div class=\"card\" style=\"margin-top:12px\"><div class=\"switchrow\" style=\"margin:0\"><span><b>🍃 Eco mode</b><br><span class=\"meta\">Lights that stay ON this long turn OFF by themselves</span></span></div>\n"
+  "    <label>Turn off after</label><select id=\"ecM\">${[[0,'Off'],[15,'15 min'],[30,'30 min'],[60,'1 hour'],[120,'2 hours'],[240,'4 hours'],[480,'8 hours']].map(([v,l])=>`<option value=\"${v}\" ${v==(ec.mins||0)?'selected':''}>${l}</option>`).join('')}</select>\n"
+  "    <label>Lights it applies to</label>${refChips('ecR',ec.relays||[])}\n"
+  "    <div class=\"row\"><button class=\"btn p\" onclick=\"ecoSave()\">Save eco mode</button></div></div>\n"
+  "  <div class=\"card slist\" style=\"margin-top:12px\"><button class=\"srow\" onclick=\"nav('hub')\"><span class=\"ic\">🌙</span><span class=\"t\">Night lock</span><span class=\"meta\">${L.manual?'on now':L.sched?'every night '+esc(L.from)+'–'+esc(L.to):'off'}</span><span class=\"chev\">›</span></button></div>\n"
+  "  <h3>Rooms</h3><div class=\"card\">\n"
+  "    ${(A.rooms||[]).length?(A.rooms||[]).map((r,k)=>`<div class=\"switchrow\" style=\"margin:0;padding:8px 0;border-bottom:1px dashed #1e2731\"><span><b>${esc(r.icon||'🏠')} ${esc(r.name)}</b><br><span class=\"meta\">${(r.relays||[]).map(x=>esc(refInfo(x).name)).join(', ')||'no lights'}</span></span><button class=\"btn\" style=\"flex:0 0 auto;padding:6px 12px\" onclick=\"roomEdit(${k})\">Edit</button></div>`).join(''):'<p class=\"note\" style=\"margin:0\">Group lights into rooms — each room gets a card on Home with one on/off switch.</p>'}\n"
+  "    <div id=\"roomForm\"></div>\n"
+  "    <div class=\"row\"><button class=\"btn\" onclick=\"roomEdit(-1)\">＋ Add a room</button></div></div>\n"
+  "  <h3>Alerts</h3><div class=\"card\">\n"
+  "    <label style=\"margin-top:0\">Warn when total power is above (W, 0 = off)</label><div class=\"row\" style=\"margin:0\"><input type=\"number\" id=\"alW\" min=\"0\" max=\"20000\" value=\"${al.watts||0}\"><button class=\"btn p\" style=\"flex:0 0 80px\" onclick=\"alertSave()\">Save</button></div>\n"
+  "    <div class=\"switchrow\"><span>Show a banner when a device is offline</span><button class=\"tgl ${al.offline!==false?'on':''}\" id=\"alOff\" onclick=\"this.classList.toggle('on');alertSave()\"></button></div>\n"
+  "    <p class=\"note\">Alerts show as a banner in this app and in Activity. Phone push notifications need a secure (https) site, which a hub on home WiFi can't offer.</p></div>`}\n"
+  "async function schedSave(list,msg){if(await saveAuto({sched:list},msg))renderSmart()}\n"
+  "function schedAdd(){const [mac,i]=$('#scRef').value.split('/'),t=$('#scT').value;if(!/^\\d\\d:\\d\\d$/.test(t)){toast('Pick a time');return}\n"
+  "  const days=[...$$('#scDays .chip.sel')].reduce((a,b)=>a|(1<<+b.dataset.d),0);if(!days){toast('Pick at least one day');return}\n"
+  "  if((A.sched||[]).length>=24){toast('24 schedules at most');return}\n"
+  "  const [h,m]=t.split(':');schedSave([...(A.sched||[]),{on:true,mac,idx:+i,act:+$('#scAct').value,t:+h*60+ +m,days}],'Schedule added')}\n"
+  "function schedToggle(k){const l=(A.sched||[]).map(x=>Object.assign({},x));l[k].on=l[k].on===false;schedSave(l,l[k].on?'Schedule on':'Schedule paused')}\n"
+  "function schedDel(k){if(!confirm('Delete this schedule?'))return;const l=(A.sched||[]).slice();l.splice(k,1);schedSave(l,'Schedule deleted')}\n"
+  "function schedPreset(p){const d=$('#schAdd');if(!d)return;d.open=true;const sw=S.devices.find(x=>x.type==='switch');\n"
+  "  if(sw)$('#scRef').value=sw.mac+'/-1';$('#scAct').value=p==='morning'?'1':'0';$('#scT').value=p==='morning'?'06:30':'23:30';\n"
+  "  $$('#scDays .chip').forEach(b=>b.classList.toggle('sel',p==='morning'?(+b.dataset.d>=1&&+b.dataset.d<=5):true));d.scrollIntoView({behavior:'smooth',block:'center'})}\n"
+  "function tmin(id){const v=($(id)||{}).value||'00:00',[h,m]=v.split(':');return +h*60+ +m}\n"
+  "async function awaySave(){const on=$('#awOn').classList.contains('on'),rel=chipVals('awR');if(on&&!rel.length){toast('Pick the lights to use');return}\n"
+  "  if(await saveAuto({away:{on,from:tmin('#awF'),to:tmin('#awT'),relays:rel}},on?'Away mode on':'Away mode off'))renderSmart()}\n"
+  "async function ecoSave(){const mins=+$('#ecM').value,rel=chipVals('ecR');if(mins&&!rel.length){toast('Pick the lights');return}\n"
+  "  if(await saveAuto({eco:{mins,relays:rel}},mins?'Eco mode on':'Eco mode off'))renderSmart()}\n"
+  "async function alertSave(){const w=Math.max(0,Math.min(20000,Math.round(+$('#alW').value||0)));await saveAuto({alerts:{watts:w,offline:$('#alOff').classList.contains('on')}},'Alerts saved')}\n"
+  "const ICONS=['🏠','🛋️','🛏️','🍳','🚿','📚','🌿','🚗','🧺','💡'];\n"
+  "function roomEdit(k){const r=k>=0?A.rooms[k]:{name:'',icon:'🛋️',relays:[]},f=$('#roomForm');\n"
+  "  f.innerHTML=`<div class=\"tmp\" style=\"margin-top:10px\"><label style=\"margin-top:0\">Room name</label><input id=\"rmN\" maxlength=\"20\" value=\"${esc(r.name)}\" placeholder=\"Living room\">\n"
+  "    <label>Icon</label><div class=\"chips\" id=\"rmI\">${ICONS.map(i=>`<button class=\"chip ${i===r.icon?'sel':''}\" onclick=\"$$('#rmI .chip').forEach(b=>b.classList.remove('sel'));this.classList.add('sel')\">${i}</button>`).join('')}</div>\n"
+  "    <label>Lights in this room</label>${refChips('rmR',r.relays||[])}\n"
+  "    <div class=\"row\"><button class=\"btn p\" onclick=\"roomSave(${k})\">Save room</button>${k>=0?`<button class=\"btn d\" onclick=\"roomDel(${k})\">Delete</button>`:''}<button class=\"btn\" onclick=\"$('#roomForm').innerHTML=''\">Cancel</button></div></div>`;\n"
+  "  f.scrollIntoView({behavior:'smooth',block:'center'})}\n"
+  "async function roomSave(k){const name=$('#rmN').value.trim().slice(0,20),ic=$('#rmI .chip.sel'),rel=chipVals('rmR');if(!name){toast('Give the room a name');return}\n"
+  "  const l=(A.rooms||[]).slice(),r={name,icon:ic?ic.textContent:'🏠',relays:rel};if(k>=0)l[k]=r;else{if(l.length>=12){toast('12 rooms at most');return}l.push(r)}\n"
+  "  if(await saveAuto({rooms:l},'Room saved'))renderSmart()}\n"
+  "async function roomDel(k){if(!confirm('Delete this room? The lights stay as they are.'))return;const l=(A.rooms||[]).slice();l.splice(k,1);if(await saveAuto({rooms:l},'Room deleted'))renderSmart()}\n"
+  "async function roomTog(k,on){const r=(A.rooms||[])[k];if(!r)return;const res=await call('/api/group',{relays:r.relays,val:on,name:r.name});\n"
+  "  if(res&&res.status===423)toast('Night lock is on — ON commands are blocked');else if(!res||!res.ok)toast('Could not reach the hub')}\n"
+  "\n"
+  "/* ===== Home: summary tiles and room cards ===== */\n"
+  "let todayE=null,todayAt=0;\n"
+  "async function homeToday(){if(Date.now()-todayAt<60000)return;todayAt=Date.now();const G=(S.hub||{}).global||{},pD=(G.priceDay||616)/100,pN=(G.priceNight||616)/100;\n"
+  "  const day=new Date();day.setHours(0,0,0,0);const a=day.getTime();let k=0,c=0;\n"
+  "  for(const d of S.devices.filter(x=>x.type==='switch')){const h=await jget('/api/relayhist?mac='+encodeURIComponent(d.mac));if(!h||!h.end)continue;\n"
+  "    const N=h.r[0].length,end=h.end*1000;\n"
+  "    for(let j=0;j<N;j++){const ts=end-(N-1-j)*3600e3;if(ts<a)continue;const hh=new Date(ts).getHours(),isD=G.dayFrom<G.dayTo?(hh>=G.dayFrom&&hh<G.dayTo):(hh>=G.dayFrom||hh<G.dayTo);\n"
+  "      h.r.forEach((arr,r)=>{const e=arr[j]/3600*(+((d.relays||[])[r]||{}).watts||0)/1000;k+=e;c+=e*(isD?pD:pN)})}}\n"
+  "  todayE={k,c};if(page==='home')renderTiles()}\n"
+  "function renderTiles(){const el=$('#tiles');if(!el)return;const rl=relRefs(),on=rl.filter(x=>x.on).length,w=(S.hub||{}).power!=null?S.hub.power:S.devices.reduce((a,d)=>a+totalW(d),0);\n"
+  "  const tk=S.devices.find(d=>d.type==='tank'),t=tk&&tk.tank;\n"
+  "  el.innerHTML=`<div class=\"tile\"><span>Lights on</span><b>${on}<small> of ${rl.length}</small></b></div>\n"
+  "    <div class=\"tile\"><span>Power now</span><b class=\"${S.hub.powerHigh?'err':''}\">${w}<small> W</small></b></div>\n"
+  "    <div class=\"tile\"><span>Today</span><b>${todayE?'₹'+todayE.c.toFixed(1):'—'}</b><small>${todayE?todayE.k.toFixed(2)+' kWh':''}</small></div>\n"
+  "    ${t?`<div class=\"tile\" onclick=\"openTank('${tk.mac}')\" style=\"cursor:pointer\"><span>Water</span><b>${t.sensorOk===false?'—':Math.round(t.level||0)}<small>%</small></b></div>`:''}`;\n"
+  "  homeToday()}\n"
+  "function renderRooms(){const el=$('#rooms');if(!el)return;const R=A.rooms||[];if(!R.length){el.innerHTML='';return}\n"
+  "  el.innerHTML=`<div class=\"grid\" style=\"margin-bottom:12px\">${R.map((r,k)=>{const xs=(r.relays||[]).map(x=>Object.assign({ref:x},refInfo(x))),any=xs.some(x=>x.on),ok=xs.some(x=>x.online);\n"
+  "    return `<div class=\"card ${ok||!xs.length?'':'offline'}\"><div class=\"chead\"><span style=\"font-size:18px\">${esc(r.icon||'🏠')}</span><span class=\"nm\">${esc(r.name)}</span><span class=\"w\">${xs.reduce((a,x)=>a+(x.on&&x.r?+x.r.watts||0:0),0)} W</span>\n"
+  "      <button class=\"tgl ${any?'on':''}\" title=\"${any?'Turn the room off':'Turn the room on'}\" ${ok?'':'disabled'} onclick=\"this.classList.toggle('on',${!any});roomTog(${k},${!any})\"></button></div>\n"
+  "      ${xs.map(x=>{const [mac,i]=x.ref.split('/');return `<div class=\"rel\"><div class=\"n\"><b>${esc(x.name)}</b><span class=\"meta\">${x.on?'On':'Off'}</span></div><button class=\"tgl ${x.on?'on':''}\" ${x.online?'':'disabled'} onclick=\"tog(this,'${mac}',${+i},${!x.on})\"></button></div>`}).join('')||'<div class=\"meta\">No lights in this room yet — add them in Smart → Rooms.</div>'}</div>`}).join('')}</div>`}\n"
+  "\n"
+  "/* ===== tank: why the buzzer is quiet ===== */\n"
+  "function buzzTxt(d){const t=d.tank||{},c=t.cfg||{},g=(S.hub||{}).global||{};if(c.buzzer===false)return 'Off (turned off)';if(t.alert)return 'Alarm active';\n"
+  "  const h=new Date().getHours(),q=g.quietFrom!==g.quietTo&&(g.quietFrom<g.quietTo?(h>=g.quietFrom&&h<g.quietTo):(h>=g.quietFrom||h<g.quietTo)),m=c.buzzMode||0;\n"
+  "  if(q&&(m===1||m===3))return 'Quiet hours until '+h12(g.quietTo);if(S.hub.room==='dark'&&(m===2||m===3))return 'Waits for room light';return 'Ready (standby)'}\n"
+  "\n"
+  "/* ===== switch usage: 30 days ===== */\n"
+  "let useMonth=false;\n"
+  "function useSw(){return `<div class=\"rng\" style=\"margin-bottom:10px\"><button class=\"${useMonth?'':'on'}\" onclick=\"useMonth=false;loadUse()\">Chart range</button><button class=\"${useMonth?'on':''}\" onclick=\"useMonth=true;loadUse()\">30 days</button></div>`}\n"
+  "async function loadUseMonth(el,d){const h=await jget('/api/relayday?mac='+encodeURIComponent(swMac));\n"
+  "  if(!h||!h.end){el.innerHTML=useSw()+'<div class=\"meta\">Collecting — daily totals start today.</div>';return}\n"
+  "  const G=(S.hub||{}).global||{},pr=((G.priceDay||616)+(G.priceNight||616))/200,rl=d.relays||[],N=h.r[0].length,endMs=h.end*1000;\n"
+  "  let first=N-1;for(let k=0;k<N;k++)if(h.r.some(a=>a[k])){first=k;break}const from=Math.max(N-30,first);\n"
+  "  const bars=[];for(let k=from;k<N;k++){const ts=endMs-(N-1-k)*864e5;bars.push({ts,kwh:[0,1,2,3].map(r=>h.r[r][k]/3600*(+(rl[r]||{}).watts||0)/1000),sec:[0,1,2,3].map(r=>h.r[r][k])})}\n"
+  "  const tot=[0,1,2,3].map(r=>bars.reduce((a,b)=>a+b.kwh[r],0)),sec=[0,1,2,3].map(r=>bars.reduce((a,b)=>a+b.sec[r],0)),allK=tot.reduce((a,x)=>a+x,0),mx=Math.max(1e-6,...bars.map(b=>b.kwh.reduce((a,x)=>a+x,0)));\n"
+  "  const W=340,H=130,pb=16,bw=(W-10)/Math.max(1,bars.length),dl=ts=>new Date(ts).toLocaleDateString([], {day:'numeric',month:'short'});let svg='';\n"
+  "  bars.forEach((b,i)=>{let y=H-pb;b.kwh.forEach((e,r)=>{if(!e)return;const hh=(H-pb-8)*e/mx;y-=hh;svg+=`<rect x=\"${(5+i*bw+bw*.15).toFixed(1)}\" y=\"${y.toFixed(1)}\" width=\"${(bw*.7).toFixed(1)}\" height=\"${hh.toFixed(1)}\" rx=\"2\" fill=\"${RCOL[r]}\"><title>${dl(b.ts)}: ${esc((rl[r]||{}).name||'')} ${(e*1000).toFixed(0)} Wh</title></rect>`});\n"
+  "    if(i%5===0||i===bars.length-1)svg+=`<text x=\"${(5+i*bw+bw/2).toFixed(1)}\" y=\"${H-3}\" fill=\"#64717d\" font-size=\"9\" text-anchor=\"middle\">${new Date(b.ts).getDate()}</text>`});\n"
+  "  const days=bars.length,rs='₹';\n"
+  "  el.innerHTML=useSw()+`<div class=\"chd\"><div><div class=\"cv\" style=\"color:var(--txt)\">${rs}${(allK*pr).toFixed(2)}</div><div class=\"meta\">estimated · last ${days} day${days>1?'s':''}</div></div><div class=\"cst\"><div><span>Energy</span><b>${allK.toFixed(2)} kWh</b></div><div><span>Per month</span><b>${rs}${(allK*pr/days*30).toFixed(0)}</b></div></div></div>\n"
+  "    <svg viewBox=\"0 0 ${W} ${H}\" width=\"100%\" style=\"display:block\">${svg}</svg>\n"
+  "    ${rl.map((r,i)=>r.used===false&&!tot[i]?'':`<div class=\"kv\"><span><span class=\"rdot\" style=\"background:${RCOL[i]}\"></span>${esc(r.name)}</span><b>${up(sec[i])} · ${tot[i].toFixed(2)} kWh · ${rs}${(tot[i]*pr).toFixed(2)}</b></div>`).join('')}\n"
+  "    ${days<30?`<p class=\"note\">Daily totals started ${dl(bars[0].ts)}; this view fills up to 30 days.</p>`:''}`}\n"
+  "\n"
+  "/* ===== Hub page: time zone, WiFi scan, backup ===== */\n"
+  "const TZS=[['India (IST)','IST-5:30'],['Nepal','<+0545>-5:45'],['Bangladesh','<+06>-6'],['Sri Lanka','<+0530>-5:30'],['UAE / Dubai','<+04>-4'],['Saudi Arabia','<+03>-3'],['Singapore / Malaysia','<+08>-8'],['China','CST-8'],['Japan','JST-9'],['Australia (Sydney)','AEST-10AEDT,M10.1.0,M4.1.0/3'],['UK (London)','GMT0BST,M3.5.0/1,M10.5.0'],['Central Europe','CET-1CEST,M3.5.0,M10.5.0/3'],['US Eastern','EST5EDT,M3.2.0,M11.1.0'],['US Central','CST6CDT,M3.2.0,M11.1.0'],['US Pacific','PST8PDT,M3.2.0,M11.1.0'],['UTC','UTC0']];\n"
+  "let tzKey='';\n"
+  "function renderTz(){const el=$('#tzcard'),tz=(S.hub||{}).tz||'IST-5:30';if(!el||tzKey===tz)return;tzKey=tz;const known=TZS.some(x=>x[1]===tz);\n"
+  "  el.innerHTML=`<label style=\"margin-top:0\">Time zone (schedules, night lock and log times)</label><div class=\"row\" style=\"margin:0\"><select id=\"tzSel\">${TZS.map(([n,v])=>`<option value=\"${esc(v)}\" ${v===tz?'selected':''}>${n}</option>`).join('')}${known?'':`<option selected value=\"${esc(tz)}\">${esc(tz)}</option>`}</select><button class=\"btn p\" style=\"flex:0 0 80px\" onclick=\"tzSave()\">Save</button></div>`}\n"
+  "async function tzSave(){const v=$('#tzSel').value;if(await post('/api/global',{tz:v})){toast('Time zone saved');tzKey=''}}\n"
+  "async function wifiScan(){const el=$('#scanlist');el.innerHTML='<div class=\"meta\" style=\"padding:8px 0\">Scanning… (devices may show offline for a moment)</div>';let r=await jget('/api/wifiscan?start=1');\n"
+  "  for(let k=0;k<20&&r&&r.running;k++){await new Promise(z=>setTimeout(z,800));r=await jget('/api/wifiscan')}\n"
+  "  if(!r||!r.nets){el.innerHTML='<div class=\"err\">Scan failed — try again</div>';return}const seen=new Set(),nets=r.nets.filter(n=>n.ssid&&!seen.has(n.ssid)&&seen.add(n.ssid)).sort((a,b)=>b.rssi-a.rssi);\n"
+  "  el.innerHTML=nets.map(n=>`<button class=\"srow\" data-s=\"${esc(n.ssid)}\" onclick=\"$('#ssid').value=this.dataset.s;$('#pass').focus()\"><span class=\"ic\" style=\"font-size:11px\">${n.rssi>-60?'▂▄▆█':n.rssi>-70?'▂▄▆':n.rssi>-80?'▂▄':'▂'}</span><span class=\"t\">${esc(n.ssid)}</span><span class=\"meta\">${n.rssi} dBm${n.open?' · open':''}</span></button>`).join('')||'<div class=\"meta\">No networks found</div>'}\n"
+  "async function backupRestore(inp){const f=inp.files[0];if(!f)return;let j;try{j=JSON.parse(await f.text())}catch(e){toast('Not a backup file');inp.value='';return}\n"
+  "  if(j.leo!=='hub-backup'){toast('Not a LEO hub backup');inp.value='';return}\n"
+  "  if(!confirm('Restore this backup? Home settings, night lock, Smart settings and device names are replaced.')){inp.value='';return}\n"
+  "  const r=await call('/api/import',j);inp.value='';if(r&&r.ok){toast('Backup restored');await loadAuto();tzKey='';homeKey=''}else toast('Restore failed')}\n"
   "</script>\n"
   "</body>\n"
   "</html>\n"
@@ -2425,7 +2801,8 @@ void webBegin() {
     String dn, rn;
     { DevGuard g; int i = findDev(mac); if (i < 0) { r->send(404); return; } devs[i].offAt[idx] = off; dn = devs[i].name; rn = relayName(devs[i], idx); }
     stateDirty = true;
-    activity(dn + ": " + rn + (off ? " timer: OFF at " + hm12((int)(((off + 19800) % 86400) / 60)) : String(" timer cancelled")) + " (from " + who(r) + ")", false);
+    int offMin = 0; if (off) { time_t to = off; struct tm tt; localtime_r(&to, &tt); offMin = tt.tm_hour * 60 + tt.tm_min; }
+    activity(dn + ": " + rn + (off ? " timer: OFF at " + hm12(offMin) : String(" timer cancelled")) + " (from " + who(r) + ")", false);
     jsonOk(r);
   }));
   server.on("/api/diag", HTTP_GET, [](AsyncWebServerRequest* r) {        // an edge's chip details
@@ -2521,21 +2898,11 @@ void webBegin() {
   }));
   server.addHandler(new AsyncCallbackJsonWebHandler("/api/global", [](AsyncWebServerRequest* r, JsonVariant& j) {   // Home settings
     if (!guard(r)) return;
-    int qf = j["quietFrom"] | (int)gQuietFrom, qt = j["quietTo"] | (int)gQuietTo, df = j["dayFrom"] | (int)gDayFrom, dt = j["dayTo"] | (int)gDayTo;
-    int ld = j["ledDay"] | (int)gLedDay, ln = j["ledNight"] | (int)gLedNight, lon = j["litOn"] | (int)gLitOn, loff = j["litOff"] | (int)gLitOff;
-    int ls = j["ledStyle"] | (int)gLedStyle, lp = j["ledPeriod"] | (int)gLedPeriod;
-    long okc = j["okColor"] | (long)(((uint32_t)gOk[0] << 16) | (gOk[1] << 8) | gOk[2]);
-    int pd = j["priceDay"] | (int)gPriceDay, pn = j["priceNight"] | (int)gPriceNight;
-    if (pd < 0 || pd > 5000 || pn < 0 || pn > 5000) { r->send(400, "application/json", "{\"err\":\"price\"}"); return; }
-    gPriceDay = pd; gPriceNight = pn;
-    if (j["viewOn"].is<bool>()) gViewOn = j["viewOn"].as<bool>();   // read-only tank view on port 8080
-    { const char* ks[3] = { "minR", "minG", "minB" };          // colour calibration
-      for (int c = 0; c < 3; ++c) { int v = j[ks[c]] | (int)gMin[c]; if (v >= 0 && v <= 80) gMin[c] = v; } }
-    if (qf < 0 || qf > 23 || qt < 0 || qt > 23 || df < 0 || df > 23 || dt < 0 || dt > 23 || ld < 0 || ld > 255 || ln < 0 || ln > 255 ||
-        lon < 10 || lon > 4095 || loff < 5 || loff >= lon || ls < 0 || ls > 4 || !okPeriod(lp) || okc < 0 || okc > 0xFFFFFF) { r->send(400, "application/json", "{\"err\":\"range\"}"); return; }
-    gQuietFrom = qf; gQuietTo = qt; gDayFrom = df; gDayTo = dt; gLedDay = ld; gLedNight = ln; gLitOn = lon; gLitOff = loff;
-    gLedStyle = ls; gLedPeriod = lp; gOk[0] = (okc >> 16) & 255; gOk[1] = (okc >> 8) & 255; gOk[2] = okc & 255;
-    globalsSave(); stateDirty = true;
+    String oldTz = gTz;
+    if (!globalsApply(j)) { r->send(400, "application/json", "{\"err\":\"range\"}"); return; }
+    if (gTz != oldTz) { activity("Time zone set to " + gTz + " (from " + who(r) + ")", false); jsonOk(r); return; }
+    int qf = gQuietFrom, qt = gQuietTo, df = gDayFrom, dt = gDayTo, ld = gLedDay, ln = gLedNight, lon = gLitOn, loff = gLitOff, ls = gLedStyle, lp = gLedPeriod;
+    long okc = (long)(((uint32_t)gOk[0] << 16) | (gOk[1] << 8) | gOk[2]);
     static const char* styles[] = { "breath", "blink", "double blink", "steady", "off" };
     char buf[220]; snprintf(buf, sizeof(buf), "Home settings: quiet %s-%s, daytime %s-%s, status light %d/%d (of 255) %s every %.1f s #%06lx, room bright above %d / dark below %d",
                             hm12(qf * 60).c_str(), hm12(qt * 60).c_str(), hm12(df * 60).c_str(), hm12(dt * 60).c_str(), ld, ln, styles[ls], lp / 1000.0, (unsigned long)okc, lon, loff);
@@ -2635,6 +3002,101 @@ void webBegin() {
     if (n.length()) { hubName = n.substring(0, 23); prefs.putString("name", hubName); stateDirty = true; }
     jsonOk(r);
   }));
+
+  /* ---- Smart tab: schedules, rooms, away / eco modes, alerts ---- */
+  server.on("/api/auto", HTTP_GET, [](AsyncWebServerRequest* r) {
+    if (!authOk(r)) { r->send(401, "application/json", "{\"err\":\"login\"}"); return; }
+    String s; { AutoGuard g; s = autoJson; } r->send(200, "application/json", s);
+  });
+  { auto* h = new AsyncCallbackJsonWebHandler("/api/auto", [](AsyncWebServerRequest* r, JsonVariant& j) {   // replaces the parts it sends
+      if (!guard(r)) return;
+      if (j["sched"].is<JsonArray>() && j["sched"].size() > MAX_SCHED) { r->send(400, "application/json", "{\"err\":\"too many schedules\"}"); return; }
+      if (j["rooms"].is<JsonArray>() && j["rooms"].size() > 12) { r->send(400, "application/json", "{\"err\":\"too many rooms\"}"); return; }
+      String what;
+      { AutoGuard g; JsonDocument d; if (deserializeJson(d, autoJson) || !d.is<JsonObject>()) d.to<JsonObject>();
+        static const char* keys[] = { "sched", "rooms", "away", "eco", "alerts" };
+        static const char* names[] = { "schedules", "rooms", "away mode", "eco mode", "alerts" };
+        for (int k = 0; k < 5; ++k) if (!j[keys[k]].isNull()) { d[keys[k]] = j[keys[k]]; what += (what.length() ? ", " : "") + String(names[k]); }
+        autoSave(d);
+        if (!j["away"].isNull()) what += awayOn ? " (away ON " + hm12(awayFrom) + "-" + hm12(awayTo) + ", " + String(awayN) + " lights)" : String(" (away off)");
+        if (!j["eco"].isNull()) what += ecoMins ? " (eco: off after " + String(ecoMins) + " min, " + String(ecoN) + " lights)" : String(" (eco off)");
+        if (!j["alerts"].isNull()) what += alertWatts ? " (power alert above " + String(alertWatts) + " W)" : String(" (power alert off)");
+        if (!j["sched"].isNull()) what += " (" + String(schedN) + " schedules)"; }
+      if (what.length()) activity("Smart settings saved: " + what + " (from " + who(r) + ")", false);
+      stateDirty = true; jsonOk(r);
+    });
+    h->setMaxContentLength(16384); server.addHandler(h); }
+  server.addHandler(new AsyncCallbackJsonWebHandler("/api/group", [](AsyncWebServerRequest* r, JsonVariant& j) {   // a room ON / OFF
+    if (!guard(r)) return;
+    bool val = j["val"] | false; String nm = j["name"] | "room"; nm = nm.substring(0, 24);
+    RRef refs[MAX_REF]; int n = parseRefs(j["relays"], refs, MAX_REF);
+    if (!n) { r->send(400, "application/json", "{\"err\":\"relays\"}"); return; }
+    if (val && lockActive()) { activity("BLOCKED by night lock: " + nm + " ON (from " + who(r) + ")", true); r->send(423, "application/json", "{\"err\":\"night lock\"}"); return; }
+    for (int k = 0; k < n; ++k) relaySet(refs[k].mac, refs[k].idx, val, nm + " from " + who(r));
+    jsonOk(r);
+  }));
+  server.on("/api/relayday", HTTP_GET, [](AsyncWebServerRequest* r) {   // seconds ON per relay per local day, 62 days, oldest first
+    if (!authOk(r)) { r->send(401, "application/json", "{\"err\":\"login\"}"); return; }
+    uint8_t mac[6]; if (!r->hasParam("mac") || !parseMac(r->getParam("mac")->value(), mac)) { r->send(400); return; }
+    RelD* h = reldFor(mac, 0);
+    // end = local midnight that starts the newest day (epoch seconds); first = oldest day that has any data
+    String s; s.reserve(4 * RELD_DAYS * 7 + 80);
+    s = "{\"step\":86400,\"end\":" + String(h ? (long)((int64_t)h->lastDay * 86400 - tzOffset()) : 0L) + ",\"r\":[";
+    for (int q = 0; q < 4; ++q) { if (q) s += ','; s += '[';
+      if (h) for (int k = RELD_DAYS - 1; k >= 0; --k) { if (k != RELD_DAYS - 1) s += ','; s += String(h->s[q][(h->lastDay - k) % RELD_DAYS]); }
+      s += ']'; }
+    s += "]}"; r->send(200, "application/json", s);
+  });
+
+  /* ---- WiFi scan (the radio hops channels for ~2 s; devices may show offline for a moment) ---- */
+  server.on("/api/wifiscan", HTTP_GET, [](AsyncWebServerRequest* r) {
+    if (!guard(r)) return;
+    int n = WiFi.scanComplete();
+    if (r->hasParam("start") && n != WIFI_SCAN_RUNNING) { WiFi.scanDelete(); n = WIFI_SCAN_FAILED; }
+    if (n == WIFI_SCAN_FAILED) { WiFi.scanNetworks(true, false, false, 120); r->send(200, "application/json", "{\"running\":true}"); return; }
+    if (n == WIFI_SCAN_RUNNING) { r->send(200, "application/json", "{\"running\":true}"); return; }
+    JsonDocument d; JsonArray a = d["nets"].to<JsonArray>();
+    for (int i = 0; i < n && i < 30; ++i) { JsonObject o = a.add<JsonObject>(); o["ssid"] = WiFi.SSID(i); o["rssi"] = WiFi.RSSI(i); o["open"] = WiFi.encryptionType(i) == WIFI_AUTH_OPEN; o["ch"] = WiFi.channel(i); }
+    String s; serializeJson(d, s); r->send(200, "application/json", s);
+  });
+
+  /* ---- backup / restore (no passwords in the file) ---- */
+  server.on("/api/export", HTTP_GET, [](AsyncWebServerRequest* r) {
+    if (!guard(r)) return;
+    AsyncWebServerResponse* res = r->beginResponse(200, "application/json", backupJson());
+    res->addHeader("Content-Disposition", "attachment; filename=\"leo-hub-backup.json\"");
+    r->send(res);
+  });
+  { auto* h = new AsyncCallbackJsonWebHandler("/api/import", [](AsyncWebServerRequest* r, JsonVariant& j) {
+      if (!guard(r)) return;
+      if (String(j["leo"] | "") != "hub-backup") { r->send(400, "application/json", "{\"err\":\"not a LEO hub backup\"}"); return; }
+      JsonVariant h = j["hub"]; String done;
+      if (!h.isNull()) {
+        if (!globalsApply(h)) { r->send(400, "application/json", "{\"err\":\"home settings out of range\"}"); return; }
+        String nm = h["name"] | ""; nm.trim(); if (nm.length()) { hubName = nm.substring(0, 23); prefs.putString("name", hubName); }
+        JsonVariant l = h["lock"];
+        if (!l.isNull()) { lockFrom = parseHHMM(l["from"] | "", lockFrom); lockTo = parseHHMM(l["to"] | "", lockTo); lockManual = l["manual"] | lockManual; lockSched = l["sched"] | lockSched;
+          prefs.putInt("lockF", lockFrom); prefs.putInt("lockT", lockTo); prefs.putBool("lockM", lockManual); prefs.putBool("lockS", lockSched); }
+        done = "home settings, night lock";
+      }
+      if (j["auto"].is<JsonObject>()) { AutoGuard g; JsonDocument d; d.set(j["auto"]); autoSave(d); done += String(done.length() ? ", " : "") + "smart settings"; }
+      int nd = 0; bool chg = false;
+      for (JsonVariant v : j["devices"].as<JsonArray>()) {
+        uint8_t mac[6]; if (!parseMac(v["mac"] | "", mac)) continue;
+        String nm = v["name"] | ""; int hide = v["hide"] | -1; bool ren = false;
+        { DevGuard g; int i = findDev(mac); if (i < 0) continue;
+          if (hide >= 0 && hide <= 15) devs[i].hideMask = hide;
+          if (nm.length() && nm != devs[i].name) { copyStr(devs[i].name, sizeof(devs[i].name), nm.c_str()); ren = true; }
+          nd++; chg = true; }
+        if (ren) queueCmd(mac, C_RENAME, 0, 0, 0, nm.c_str());
+      }
+      if (chg) devsSave();
+      if (nd) done += String(done.length() ? ", " : "") + String(nd) + " device names";
+      stateDirty = true;
+      activity("Backup restored: " + (done.length() ? done : String("nothing")) + " (from " + who(r) + ")", false);
+      jsonOk(r);
+    });
+    h->setMaxContentLength(32768); server.addHandler(h); }
 
   // hub's own OTA
   server.on("/api/ota", HTTP_POST,
@@ -2783,7 +3245,10 @@ void setup() {
   fineLoad();
   setupMode = prefs.getBool("setup", false);
   pinMode(HUB_RESET_PIN, INPUT_PULLUP);
-  setenv("TZ", "IST-5:30", 1); tzset();
+  gTz = prefs.getString("tz", "IST-5:30"); if (!tzOk(gTz)) gTz = "IST-5:30";
+  setenv("TZ", gTz.c_str(), 1); tzset();
+  autoLock = xSemaphoreCreateMutex();
+  autoLoad();
   dbg("LEO Hub " HUB_FW " " + hubId);
 
   WiFi.persistent(false);
@@ -2876,7 +3341,7 @@ void loop() {
   hubLedTick();
   resetBtnTick();
   if (factoryPending) hubFactoryReset();
-  { static uint32_t lastHist = 0; if (millis() - lastHist >= 1000) { lastHist = millis(); histTick(); relayTimerTick(); } }
+  { static uint32_t lastHist = 0; if (millis() - lastHist >= 1000) { lastHist = millis(); histTick(); relayTimerTick(); autoTick(); } }
   serialTick();
   ws.cleanupClients(); consoleWs.cleanupClients();
   wifiTick();

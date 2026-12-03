@@ -3,7 +3,7 @@
 ## Overview
 LEO Smart Home: an ESP32 hub (S3) serves a web app on home WiFi (`leohub.local`, currently `192.168.1.115`). It talks to
 edge devices over signed ESP-NOW: a 4-relay smart switch (C3) and a water-tank monitor (C3).
-Versions in the code and on the devices: hub **2.9.1**, switch **2.12.0**, tank **1.13.1**.
+Versions in the code and on the devices: hub **2.10.0**, switch **2.12.0**, tank **1.13.1**.
 
 ## How to run
 - **Build:** `arduino-cli` 1.5.1 is at `C:\Users\balak\arduino-cli-leo\`. Always pass
@@ -21,6 +21,7 @@ Versions in the code and on the devices: hub **2.9.1**, switch **2.12.0**, tank 
 - `LEO_SwitchEdge/`, `LEO_TankEdge/`: the edge sketches.
 - `docs/`: setup, architecture, hardware, web app, firmware, protocol, security, troubleshooting.
 - `CHAT_HANDOFF.md`: the full chat from the 2026-11-13 session.
+- `CHAT_LOG.md`: the running chat log. User messages are word for word, and each reply is summarised.
 - `tools/mock_hub.py`: the mock hub for previewing the web UI.
 
 ## Restore point
@@ -38,9 +39,29 @@ Versions in the code and on the devices: hub **2.9.1**, switch **2.12.0**, tank 
 - Tap the master toggle on the real hub to confirm it works there.
 - The docs may not cover the master toggle, the port-8080 tank view or LED calibration.
 - No hub password is set yet. The web app warns about it.
+- **Ideas from the user's old designs** (`D:\USER\Downloads\leo-dashboard.html`, `leo_tank_monitor_ui_preview.html`),
+  none built yet:
+  - weekly schedules with repeat days
+  - morning, away and eco modes
+  - rooms with icons
+  - summary tiles on Home (switches on, power now, today's cost)
+  - a monthly energy view
+  - alerts for high power or a device going offline
+  - a WiFi scan list
+  - time zone and energy-rate settings in the UI
+  - config export / backup
+  - tank: today's min / max / avg and a richer status (sensor health, buzzer reason, uptime)
 
 ## Log
 - 2026-11-13: README version table fixed. Added the master on/off toggle to the Home Smart Switch card (hub 2.9.1).
   Installed arduino-cli and the esp32 3.3.12 toolchain. Built the hub and flashed it over WiFi; the live hub runs 2.9.1.
 - 2026-11-29: Wrote `CHAT_HANDOFF.md` (full chat for a new session) and created `NOTES.md`. Moved the mock hub into
-  `tools/`. Backed up the chat outside the repo, then committed and tagged `restore-2026-11-29`.
+  `tools/`. Backed up the chat outside the repo, then committed and tagged `restore-2026-11-29`
+  and pushed both to GitHub.
+- 2026-12-02: Started `CHAT_LOG.md`. Compared the user's two old UI designs with the current app and listed the
+  missing ideas under Known issues / TODO.
+- 2026-12-02: Built the design-idea features into hub 2.10.0 (Smart tab and the rest).
+- 2026-12-03: Previewed 2.10.0 on the mock (the mock now blocks the jump to leohub.local). Every new screen works.
+  Fixed the empty Time card. Not flashed to the real hub or committed yet.
+- 2026-12-03: Flashed hub 2.10.0 over WiFi; it's live. The Smart Switch was already offline (last heard 07:58).
+  The code isn't committed yet.
