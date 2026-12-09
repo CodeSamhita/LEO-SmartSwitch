@@ -39,7 +39,7 @@ Versions in the code and on the devices: hub **2.11.0**, switch **2.12.0**, tank
 
 ## Known issues / TODO
 - Tap the master toggle on the real hub to confirm it works there.
-- Away and eco modes and the alerts are not yet tested on the real hub (schedules are).
+- The offline alert is not yet tested on the real hub. Schedules, away mode, eco mode and the high-power alert are.
 - The docs may not cover the master toggle, the port-8080 tank view or LED calibration.
 - No hub password is set yet. The web app warns about it.
 - **Ideas from the user's old designs** (`D:\USER\Downloads\leo-dashboard.html`, `leo_tank_monitor_ui_preview.html`),
@@ -73,3 +73,5 @@ Versions in the code and on the devices: hub **2.11.0**, switch **2.12.0**, tank
   OFF at 3:48, on time and logged. Removed the test schedules afterwards.
 - 2026-12-04: Added a theme option (Dark / Light / Auto, six accent colours) in a Look card on the Hub page; hub 2.11.0.
   Checked on the mock, then flashed; it's live.
+- 2026-12-09: Tested on the real hub: eco (off after 1 min), away (on in the window, off at its end) and the
+  high-power alert (fires after 10 s, clears) all work. Smart settings were reset to empty afterwards.

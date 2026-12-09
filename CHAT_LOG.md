@@ -192,3 +192,12 @@ global instructions ask.
 **Reply:** Took it as a check-in. Nothing is pending: hub 2.11.0 (theme option) is live and pushed, and the repo is clean
 and in sync with GitHub. Still open: away mode, eco mode and the alerts aren't tested on the real hub yet, and the theme
 is unchecked on the user's phone. Asked what to do next.
+
+**User:**
+> Test away and eco
+
+**Reply:** Tested on the real hub at 10:44 PM. Everything worked:
+- **Eco (1 min, LED Bulb):** the bulb was turned on at 22:44:46 and eco turned it off at 22:45:46.
+- **Away (22:44–22:47, LEB Tube):** it turned the tube on at 22:44:46, and "away mode ended" turned it off at 22:47:00.
+- **High-power alert (30 W):** it fired at 60 W after 10 s and cleared at 0 W ("Power back to 0 W").
+- Smart settings were reset to empty afterwards. Every action showed in Activity.
