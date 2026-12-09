@@ -183,3 +183,12 @@ global instructions ask.
 - **Code:** colours that were hardcoded for dark now use CSS variables, including the chart labels and grid lines, banners, the nav bar and the log box. Added a full light palette.
 - **Checked on the mock:** the light theme and the purple accent on Home, the Hub page and the switch page.
 - **Flashed:** the real hub reports 2.11.0, and the switch and tank reconnected.
+
+## 2026-12-09
+
+**User:**
+> .
+
+**Reply:** Took it as a check-in. Nothing is pending: hub 2.11.0 (theme option) is live and pushed, and the repo is clean
+and in sync with GitHub. Still open: away mode, eco mode and the alerts aren't tested on the real hub yet, and the theme
+is unchecked on the user's phone. Asked what to do next.
