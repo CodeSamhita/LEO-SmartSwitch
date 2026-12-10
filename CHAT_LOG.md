@@ -201,3 +201,20 @@ is unchecked on the user's phone. Asked what to do next.
 - **Away (22:44–22:47, LEB Tube):** it turned the tube on at 22:44:46, and "away mode ended" turned it off at 22:47:00.
 - **High-power alert (30 W):** it fired at 60 W after 10 s and cleared at 0 W ("Power back to 0 W").
 - Smart settings were reset to empty afterwards. Every action showed in Activity.
+
+## 2026-12-10
+
+**User:**
+> Y u didn't match the theme
+> Board code yet first show me html designs
+> Try again
+
+**Reply:** The 2.11.0 theme only recoloured the existing look. It didn't use the style of the user's old designs.
+Made a design page first, with no hub code changed: `designs/themes.html`. It shows the hub's Home screen with the
+same data in four looks, side by side:
+- **Neon** (new), from `leo-dashboard.html`: Orbitron numbers, Inter text, blue-to-purple gradient logo and toggles, soft glows.
+- **Aqua** (new), from `leo_tank_monitor_ui_preview.html`: JetBrains Mono, aqua / cyan on deep blue, spaced capital labels.
+- Today's Dark and Light themes, for comparison.
+
+Checked it in the in-app browser. The fonts there fell back to system fonts because that preview has no internet.
+Asked the user which look(s) to build into the hub.

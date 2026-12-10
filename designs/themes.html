@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LEO Theme Designs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* page around the phones */
+*{box-sizing:border-box}
+body{margin:0;background:#2b2f36;color:#eef1f4;font:14px/1.45 system-ui,"Segoe UI",sans-serif;padding:24px 16px 40px}
+.intro{max-width:1500px;margin:0 auto 20px}
+.intro h1{margin:0 0 4px;font-size:20px}
+.intro p{margin:0;color:#b8c0c8;max-width:760px}
+.row{display:flex;flex-wrap:wrap;gap:22px;justify-content:center;max-width:1500px;margin:0 auto}
+.col{display:flex;flex-direction:column;align-items:center;gap:10px}
+.cap{text-align:center;max-width:340px}
+.cap b{font-size:15px}.cap span:not(.tag){display:block;font-size:12.5px;color:#b8c0c8}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:#ffd166;color:#2b2f36;margin-left:6px;vertical-align:2px}
+
+/* ---------- one phone = the hub Home screen; every theme only changes these variables ---------- */
+.ph{width:340px;height:700px;border-radius:30px;overflow:hidden;position:relative;background:var(--bg);color:var(--txt);
+  font-family:var(--font);border:8px solid #111;box-shadow:0 12px 40px #0007;display:flex;flex-direction:column}
+.scr{flex:1;overflow:hidden;padding:14px 12px 0;background:var(--bgimg,none),var(--bg)}
+header{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.logo{width:38px;height:38px;border-radius:var(--lr);display:grid;place-items:center;background:var(--logobg);border:1px solid var(--line);box-shadow:var(--logoglow)}
+.logo svg{stroke:var(--logostroke)}
+h1{margin:0;font:var(--hfw) 15px/1.2 var(--hfont);letter-spacing:var(--hls);color:var(--htxt)}
+.sub{font-size:11px;color:var(--mut);display:flex;gap:6px;align-items:center;margin-top:2px}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:20px;background:var(--pillbg);border:1px solid var(--pillbd);color:var(--pilltx);font-size:10px;font-weight:600}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--good);box-shadow:var(--dotglow) var(--good)}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.tile{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);padding:9px 11px}
+.tile span{display:block;font-size:10.5px;color:var(--mut);letter-spacing:var(--lls);text-transform:var(--ltt)}
+.tile b{font:var(--nfw) 21px/1.2 var(--nfont);color:var(--c,var(--txt));text-shadow:var(--numglow) var(--cg,transparent)}
+.tile b small{font-size:11px;color:var(--mut);font-weight:400;text-shadow:none}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);padding:12px;margin-bottom:10px;box-shadow:var(--cardsh)}
+.chead{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.chead .nm{flex:1;font:600 14px var(--hfont2);letter-spacing:var(--hls2);color:var(--htxt)}
+.w{font:600 11.5px var(--nfont);color:var(--warn)}
+.rel{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px dashed var(--dash)}
+.rel:last-of-type{border:0}
+.rel .n{flex:1}.rel .n b{display:block;font-weight:600;font-size:13px}.rel .n i{font-style:normal;font-size:11px;color:var(--mut)}
+.tgl{width:46px;height:26px;border-radius:14px;background:var(--off);border:1px solid var(--line);position:relative;flex:0 0 auto}
+.tgl:after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--knob);box-shadow:0 1px 3px #0005}
+.tgl.on{background:var(--tglon);border-color:transparent;box-shadow:var(--tglglow)}.tgl.on:after{left:23px;background:var(--knobon)}
+.meta{font-size:10.5px;color:var(--mut);margin-top:6px}
+.tank{display:flex;gap:14px;align-items:center}
+.tankb{width:54px;height:110px;border:2px solid var(--tankbd);border-radius:8px 8px 5px 5px;position:relative;overflow:hidden;background:var(--tankbg)}
+.tankb i{position:absolute;left:0;right:0;bottom:0;height:61%;background:var(--waterfill);box-shadow:var(--waterglow)}
+.big{font:var(--nfw) 34px/1 var(--nfont);color:var(--water);text-shadow:var(--numglow) var(--waterg)}
+.big small{font-size:14px;color:var(--mut);text-shadow:none}
+.st{font-size:11.5px;color:var(--mut);margin-top:4px}.st b{color:var(--good);font-weight:600}
+nav{display:flex;height:58px;background:var(--nav);border-top:1px solid var(--line)}
+nav a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font:600 10px var(--navfont);letter-spacing:var(--lls);text-transform:var(--ltt);color:var(--mut)}
+nav a.sel{color:var(--acc);text-shadow:var(--numglow) var(--accg)}
+nav a.sel:before{content:"";width:18px;height:3px;border-radius:2px;background:var(--acc);box-shadow:var(--dotglow) var(--acc)}
+
+/* ---------- themes ---------- */
+.t-dark{--font:system-ui,"Segoe UI",sans-serif;--hfont:system-ui,"Segoe UI",sans-serif;--hfont2:system-ui,"Segoe UI",sans-serif;--nfont:system-ui,"Segoe UI",sans-serif;--navfont:system-ui,"Segoe UI",sans-serif;--hfw:650;--nfw:400;--hls:0;--hls2:0;--lls:0;--ltt:none;
+  --bg:#0c0f12;--s1:#14191e;--line:#26303a;--txt:#e7edf2;--htxt:#e7edf2;--mut:#8aa0b2;--acc:#34d3b0;--accg:transparent;--off:#3a4651;--dash:#1e2731;
+  --warn:#f0a93b;--good:#46c46a;--water:#e7edf2;--waterg:transparent;--r:14px;--lr:11px;--logobg:#1b222a;--logostroke:#34d3b0;--logoglow:none;
+  --pillbg:#1b222a;--pillbd:#26303a;--pilltx:#e7edf2;--dotglow:0 0 0;--numglow:0 0 0;--cardsh:none;--knob:#cfd8df;--knobon:#06231e;--tglon:#34d3b0;--tglglow:none;
+  --tankbd:#26303a;--tankbg:transparent;--waterfill:repeating-linear-gradient(0deg,#3aa0ff 0 10px,transparent 10px 13px);--waterglow:none;--nav:#0e1318}
+.t-light{--font:system-ui,"Segoe UI",sans-serif;--hfont:system-ui,"Segoe UI",sans-serif;--hfont2:system-ui,"Segoe UI",sans-serif;--nfont:system-ui,"Segoe UI",sans-serif;--navfont:system-ui,"Segoe UI",sans-serif;--hfw:650;--nfw:400;--hls:0;--hls2:0;--lls:0;--ltt:none;
+  --bg:#f2f4f7;--s1:#fff;--line:#d5dce3;--txt:#17212b;--htxt:#17212b;--mut:#5b6976;--acc:#7c5cff;--accg:transparent;--off:#c3ccd5;--dash:#e2e7ec;
+  --warn:#b86e00;--good:#24924a;--water:#17212b;--waterg:transparent;--r:14px;--lr:11px;--logobg:#eceff3;--logostroke:#7c5cff;--logoglow:none;
+  --pillbg:#eceff3;--pillbd:#d5dce3;--pilltx:#17212b;--dotglow:0 0 0;--numglow:0 0 0;--cardsh:0 1px 3px #0000000f;--knob:#fff;--knobon:#fff;--tglon:#7c5cff;--tglglow:none;
+  --tankbd:#d5dce3;--tankbg:transparent;--waterfill:repeating-linear-gradient(0deg,#1d84de 0 10px,transparent 10px 13px);--waterglow:none;--nav:#ffffffee}
+/* from leo-dashboard.html: Orbitron numbers, Inter text, blue-to-purple gradients, soft glows */
+.t-neon{--font:Inter,system-ui,sans-serif;--hfont:Orbitron,Inter,sans-serif;--hfont2:Inter,sans-serif;--nfont:Orbitron,monospace;--navfont:Inter,sans-serif;--hfw:700;--nfw:700;--hls:.5px;--hls2:0;--lls:0;--ltt:none;
+  --bg:#09090f;--bgimg:radial-gradient(120% 60% at 0% 0%,#4f9eff14,transparent 60%),radial-gradient(100% 50% at 100% 100%,#9b6bff12,transparent 60%);
+  --s1:#141422;--line:#ffffff14;--txt:#e8e8f0;--htxt:#e8e8f0;--mut:#9090a8;--acc:#4f9eff;--accg:#4f9eff80;--off:#252540;--dash:#ffffff0f;
+  --warn:#ff8c3d;--good:#3dffa0;--water:#4f9eff;--waterg:#4f9eff60;--r:12px;--lr:9px;--logobg:linear-gradient(135deg,#4f9eff,#9b6bff);--logostroke:#fff;--logoglow:0 0 16px #4f9eff50;
+  --pillbg:#4f9eff15;--pillbd:#4f9eff30;--pilltx:#4f9eff;--dotglow:0 0 6px;--numglow:0 0 18px;--cardsh:none;--knob:#fff;--knobon:#fff;--tglon:linear-gradient(135deg,#4f9eff,#9b6bff);--tglglow:0 0 10px #4f9eff40;
+  --tankbd:#4f9eff40;--tankbg:#0f0f1a;--waterfill:linear-gradient(180deg,#4f9effaa,#9b6bffaa);--waterglow:0 0 14px #4f9eff60;--nav:#0f0f1aee}
+/* from leo_tank_monitor_ui_preview.html: JetBrains Mono, aqua/cyan on deep blue, spaced capital labels */
+.t-aqua{--font:"JetBrains Mono",ui-monospace,Consolas,monospace;--hfont:"JetBrains Mono",ui-monospace,Consolas,monospace;--hfont2:"JetBrains Mono",ui-monospace,Consolas,monospace;--nfont:"JetBrains Mono",ui-monospace,Consolas,monospace;--navfont:"JetBrains Mono",ui-monospace,Consolas,monospace;--hfw:700;--nfw:700;--hls:2px;--hls2:1px;--lls:1.5px;--ltt:uppercase;
+  --bg:#060b18;--bgimg:linear-gradient(#00c8ff08 1px,transparent 1px) 0 0/100% 22px;
+  --s1:#0a1226eb;--line:#00c8ff26;--txt:#e8f4ff;--htxt:#00c8ff;--mut:#7da8c8;--acc:#00c8ff;--accg:#00c8ff90;--off:#0f1830;--dash:#00c8ff1a;
+  --warn:#ffd020;--good:#00ff9d;--water:#00fff0;--waterg:#00fff070;--r:10px;--lr:7px;--logobg:linear-gradient(135deg,#00c8ff,#c060ff);--logostroke:#fff;--logoglow:none;
+  --pillbg:#00c8ff1a;--pillbd:#00c8ff;--pilltx:#00c8ff;--dotglow:0 0 6px;--numglow:0 0 14px;--cardsh:none;--knob:#7da8c8;--knobon:#060b18;--tglon:#00c8ff;--tglglow:0 0 10px #00c8ff60;
+  --tankbd:#00c8ff59;--tankbg:#00000080;--waterfill:linear-gradient(180deg,#00c8ff8c,#0064c8bf);--waterglow:none;--nav:#060b18f8}
+.t-aqua .tile b{font-size:19px}.t-aqua h1{font-size:12px}.t-aqua .rel .n b{font-size:12px}
+</style>
+</head>
+<body>
+<div class="intro">
+  <h1>LEO hub themes: pick one or more</h1>
+  <p>The hub's Home screen with the same data, drawn in four looks. <b>Neon</b> and <b>Aqua</b> are taken from your two old designs. Only colours, fonts and glows change; the layout and buttons stay the same. Nothing on the hub has changed yet.</p>
+</div>
+<div class="row" id="row"></div>
+
+<template id="screen">
+  <div class="scr">
+    <header>
+      <div class="logo"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6"/></svg></div>
+      <div><h1>LEO Home Hub</h1><div class="sub"><span class="pill"><span class="dot"></span>WiFi</span>2/2 devices online</div></div>
+    </header>
+    <div class="tiles">
+      <div class="tile" style="--c:var(--acc);--cg:var(--accg)"><span>Lights on</span><b>2 <small>of 3</small></b></div>
+      <div class="tile" style="--c:var(--warn);--cg:var(--warn)"><span>Power now</span><b>60 <small>W</small></b></div>
+      <div class="tile" style="--c:var(--good);--cg:var(--good)"><span>Today</span><b>₹4.2 <small>0.6 kWh</small></b></div>
+      <div class="tile" style="--c:var(--water);--cg:var(--waterg)"><span>Water</span><b>61 <small>%</small></b></div>
+    </div>
+    <div class="card">
+      <div class="chead"><span class="dot"></span><span class="nm">Smart Switch</span><span class="w">60 W</span><div class="tgl on"></div></div>
+      <div class="rel"><div class="n"><b>LED Bulb</b><i>On · 20 W</i></div><div class="tgl on"></div></div>
+      <div class="rel"><div class="n"><b>LEB Tube</b><i>On · 40 W</i></div><div class="tgl on"></div></div>
+      <div class="rel"><div class="n"><b>Toilet led &amp;fan</b><i>Off</i></div><div class="tgl"></div></div>
+      <div class="meta">signal -83 dBm · up 2h 32m · 🔒 secured</div>
+    </div>
+    <div class="card">
+      <div class="chead"><span class="dot"></span><span class="nm">Water tank</span></div>
+      <div class="tank"><div class="tankb"><i></i></div><div><div class="big">61<small>%</small></div><div class="st">Water distance 48.5 cm</div><div class="st"><b>Normal</b></div></div></div>
+    </div>
+  </div>
+  <nav><a class="sel">Home</a><a>Devices</a><a>Smart</a><a>Activity</a><a>Hub</a></nav>
+</template>
+
+<script>
+const T=[
+  ['t-neon','Neon','From leo-dashboard.html: Orbitron numbers, blue-to-purple gradients and soft glows.',1],
+  ['t-aqua','Aqua','From the tank monitor: JetBrains Mono, aqua and cyan on deep blue, spaced capital labels.',1],
+  ['t-dark','Dark (today)','What the hub shows now.'],
+  ['t-light','Light (today)','Today\'s light theme, with the purple accent.']];
+const row=document.getElementById('row'),tpl=document.getElementById('screen');
+for(const [cls,name,desc,isNew] of T){
+  const col=document.createElement('div');col.className='col';
+  const ph=document.createElement('div');ph.className='ph '+cls;ph.appendChild(tpl.content.cloneNode(true));
+  const cap=document.createElement('div');cap.className='cap';cap.innerHTML=`<b>${name}</b>${isNew?'<span class="tag">NEW</span>':''}<span>${desc}</span>`;
+  col.append(ph,cap);row.appendChild(col);
+}
+</script>
+</body>
+</html>
