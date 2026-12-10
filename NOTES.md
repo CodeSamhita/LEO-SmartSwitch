@@ -3,7 +3,7 @@
 ## Overview
 LEO Smart Home: an ESP32 hub (S3) serves a web app on home WiFi (`leohub.local`, currently `192.168.1.115`). It talks to
 edge devices over signed ESP-NOW: a 4-relay smart switch (C3) and a water-tank monitor (C3).
-Versions in the code and on the devices: hub **2.11.0**, switch **2.12.0**, tank **1.13.1**.
+Versions in the code and on the devices: hub **2.12.0**, switch **2.12.0**, tank **1.13.1**.
 
 ## How to run
 - **Build:** `arduino-cli` 1.5.1 is at `C:\Users\balak\arduino-cli-leo\`. Always pass
@@ -22,7 +22,7 @@ Versions in the code and on the devices: hub **2.11.0**, switch **2.12.0**, tank
 - `docs/`: setup, architecture, hardware, web app, firmware, protocol, security, troubleshooting.
 - `CHAT_HANDOFF.md`: the full chat from the 2026-11-13 session.
 - `CHAT_LOG.md`: the running chat log. User messages are word for word, and each reply is summarised.
-- `designs/themes.html`: theme mock-ups of the Home screen. It's a design preview only, not used by the hub.
+- `designs/themes.html`: theme mock-ups of the Home screen (design preview only). Neon and Aqua are built into hub 2.12.0.
 - `tools/mock_hub.py`: the mock hub for previewing the web UI.
 
 ## Restore point
@@ -39,8 +39,6 @@ Versions in the code and on the devices: hub **2.11.0**, switch **2.12.0**, tank
   `D:\USER\Documents\ArduinoData` stays untouched.
 
 ## Known issues / TODO
-- **Theme designs waiting for the user's pick:** `designs/themes.html` (Neon and Aqua from the old designs, plus Dark and
-  Light). Build the chosen one(s) into the hub only after the user picks.
 - Tap the master toggle on the real hub to confirm it works there.
 - The offline alert is not yet tested on the real hub. Schedules, away mode, eco mode and the high-power alert are.
 - The docs may not cover the master toggle, the port-8080 tank view or LED calibration.
@@ -80,3 +78,5 @@ Versions in the code and on the devices: hub **2.11.0**, switch **2.12.0**, tank
   high-power alert (fires after 10 s, clears) all work. Smart settings were reset to empty afterwards.
 - 2026-12-10: The user said the theme didn't match their old designs. Made `designs/themes.html` with Neon and Aqua
   looks taken from them. No hub change yet; waiting for the user's pick.
+- 2026-12-10: The user picked both. Built Neon and Aqua into hub 2.12.0 (Look card). Checked on the mock, flashed;
+  it's live.

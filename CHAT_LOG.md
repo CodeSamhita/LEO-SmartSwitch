@@ -218,3 +218,14 @@ same data in four looks, side by side:
 
 Checked it in the in-app browser. The fonts there fell back to system fonts because that preview has no internet.
 Asked the user which look(s) to build into the hub.
+
+**User:**
+> Both Neon and Aqua
+
+**Reply:** Built both into the hub as **2.12.0**, flashed it over WiFi, and it's live. The switch and tank reconnected.
+- **Look card (Hub page):** the theme chips are now Dark, Light, Auto, 💠 Neon and 🌊 Aqua.
+- **Neon:** Orbitron numbers, Inter text, blue-purple gradient logo, switches and buttons, and glows.
+- **Aqua:** JetBrains Mono, aqua / cyan on deep blue, capital labels, a faint grid background and glowing switches.
+- Accent colours apply only to Dark, Light and Auto, so the picker is hidden for Neon and Aqua.
+- The fonts load from Google Fonts only when Neon or Aqua is picked. Without internet, normal fonts are used.
+- **Checked on the mock:** Home in both looks and the Look card.
